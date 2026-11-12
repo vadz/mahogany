@@ -264,6 +264,11 @@ public:
    void Clear() override;
    bool AcceptsFocusFromKeyboard() const override { return false; }
 
+   // the text we show uses RFC 822 "\r\n" line endings but we don't want to
+   // have CRs in the control as they would end up in the copied text, so
+   // remove them from all the text appended to it
+   void AppendText(const wxString& text) override;
+
 private:
 #ifdef USE_AUTO_URL_DETECTION
    void OnLinkEvent(wxTextUrlEvent& event);
@@ -432,17 +437,36 @@ void TextViewerWindow::InsertClickable(const wxString& text,
       SetDefaultStyle(wxTextAttr(col));
    }
 
+   // remove CRs here too as AppendText() would do it anyhow, but we need to
+   // know the real length of the text inserted into the control
+   wxString textNoCR(text);
+   textNoCR.Replace("\r", wxString());
+
    TextViewerClickable *clickable =
-      new TextViewerClickable(ci, GetLastPosition(), text.length());
+      new TextViewerClickable(ci, GetLastPosition(), textNoCR.length());
    m_clickables.push_back(clickable);
 
-   AppendText(text);
+   AppendText(textNoCR);
 
    if ( col.Ok() )
    {
       // reset the style back to the previous one
       SetDefaultStyle(wxTextAttr());
    }
+}
+
+void TextViewerWindow::AppendText(const wxString& text)
+{
+   if ( text.find('\r') == wxString::npos )
+   {
+      wxTextCtrl::AppendText(text);
+      return;
+   }
+
+   wxString textNoCR(text);
+   textNoCR.Replace("\r", wxString());
+
+   wxTextCtrl::AppendText(textNoCR);
 }
 
 void TextViewerWindow::Clear()
