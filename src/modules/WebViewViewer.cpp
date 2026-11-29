@@ -355,6 +355,9 @@ private:
    void OnNavigating(wxWebViewEvent& event);
    void OnNewWindow(wxWebViewEvent& event);
    void OnScriptMessage(wxWebViewEvent& event);
+#if wxCHECK_VERSION(3, 9, 0)
+   void OnFailed(wxWebViewEvent& event);
+#endif
 
 
    // the configuration shared by all viewers
@@ -629,6 +632,10 @@ void WebViewViewer::Create(MessageView *msgView, wxWindow *parent)
                   [this](wxWebViewEvent& event) { OnNewWindow(event); });
    m_window->Bind(wxEVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED,
                   [this](wxWebViewEvent& event) { OnScriptMessage(event); });
+#if wxCHECK_VERSION(3, 9, 0)
+   m_window->Bind(wxEVT_WEBVIEW_FAILED,
+                  [this](wxWebViewEvent& event) { OnFailed(event); });
+#endif
 }
 
 void WebViewViewer::Clear()
@@ -1113,6 +1120,24 @@ void WebViewViewer::OnScriptMessage(wxWebViewEvent& event)
    else
       wxLogDebug("Unknown script message type \"%s\".", type);
 }
+
+#if wxCHECK_VERSION(3, 9, 0)
+
+void WebViewViewer::OnFailed(wxWebViewEvent& event)
+{
+   // the viewer just remains empty when this happens, so tell the user why
+   //
+   // one possible reason for this is upgrading the web engine (e.g. WebKitGTK)
+   // while the program is running, as the newly launched web processes are
+   // incompatible with the already loaded library, so mention restarting
+   wxLogWarning(_("The message can't be shown in the web viewer: %s\n"
+                  "\n"
+                  "If this keeps happening, e.g. after upgrading the system "
+                  "web engine, please try restarting the program."),
+                event.GetString());
+}
+
+#endif // wx 3.9+
 
 void WebViewViewer::OnPartText(const String& data)
 {
