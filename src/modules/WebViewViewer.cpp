@@ -147,7 +147,10 @@ if ( window === window.top ) {
    // use capturing listener because load events don't bubble
    document.addEventListener('load', function(event) {
       const frame = event.target;
-      if ( !(frame instanceof HTMLIFrameElement) )
+      // only handle our own iframes, see InsertRawContents(), and not any
+      // others, e.g. we can get load events for some unknown iframes without
+      // data-part while the page is being torn down
+      if ( !(frame instanceof HTMLIFrameElement) || !frame.dataset.part )
          return;
 
       const doc = frame.contentDocument;
