@@ -104,6 +104,22 @@ static bool AdbLookupForEntriesOrGroups(
 // global functions
 // ----------------------------------------------------------------------------
 
+// remove (and release) all entries with descriptions in entriesToIgnore
+static void RemoveIgnoredEntries(ArrayAdbEntries& entries,
+                                 const wxSortedArrayString& entriesToIgnore)
+{
+  for ( size_t nEntry = entries.size(); nEntry > 0; ) {
+    nEntry--;
+
+    if ( entriesToIgnore.Index(entries[nEntry]->GetDescription())
+          != wxNOT_FOUND )
+    {
+      entries[nEntry]->DecRef();
+      entries.erase(entries.begin() + nEntry);
+    }
+  }
+}
+
 // recursive (depth first) search
 static void GroupLookup(ArrayAdbEntries& aEntries,
                         ArrayAdbEntries *aMoreEntries,
@@ -205,15 +221,9 @@ static void GroupLookup(ArrayAdbEntries& aEntries,
   }
 
   if ( checkExclusions ) {
-    for ( size_t nEntry = aEntries.size(); nEntry > 0; ) {
-      nEntry--;
-
-      if ( entriesToIgnore->Index(aEntries[nEntry]->GetDescription())
-            != wxNOT_FOUND )
-      {
-        entriesToIgnore->RemoveAt(nEntry);
-      }
-    }
+    RemoveIgnoredEntries(aEntries, *entriesToIgnore);
+    if ( aMoreEntries )
+      RemoveIgnoredEntries(*aMoreEntries, *entriesToIgnore);
   }
 }
 
