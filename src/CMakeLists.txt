@@ -184,13 +184,12 @@ if(WIN32)
   target_sources(mahogany PRIVATE ${CMAKE_SOURCE_DIR}/res/M.rc)
 endif()
 
-# Generated MInterface.* must be built before MModule.cpp can be compiled.
-set_source_files_properties(
-  classes/MModule.cpp
-  PROPERTIES
-    OBJECT_DEPENDS
-      generate_interface_files
-)
+# Generated MInterface.* must be built before the sources using them can be
+# compiled. The target only exists when m4 is available, otherwise the files
+# are just copied at configure time.
+if(TARGET generate_interface_files)
+  add_dependencies(mahogany generate_interface_files)
+endif()
 
 # Add Python sources if enabled
 if(USE_PYTHON)
