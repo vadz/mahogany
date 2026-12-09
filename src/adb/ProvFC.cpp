@@ -519,13 +519,16 @@ bool FCEntry::Save()
   wxASSERT( AdbField_NickName == 0 );    // nickname must be always the first one
 
   // optimize a bit: remove all trailing empty fields
+  //
+  // notice that we must use GetFieldInternal() here and below to avoid saving
+  // the values synthesized by GetField() for empty first and family names
   wxString strField;
-  while ( strField.empty() )
+  for ( ; nFieldMax > 1; nFieldMax-- ) // field 0 is the name, not saved here
   {
-      GetField(--nFieldMax, &strField);
+      GetFieldInternal(nFieldMax - 1, &strField);
+      if ( !strField.empty() )
+        break;
   }
-
-  nFieldMax++; // compensate for the last '--'
 
   if ( nFieldMax <= AdbField_OtherEMails && m_bEMailDirty ) {
      // otherwise we wouldn't save the emails at all even though we should
@@ -553,7 +556,7 @@ bool FCEntry::Save()
       }
     }
     else {
-      GetField(nField, &strField);
+      GetFieldInternal(nField, &strField);
     }
 
     // escape special characters

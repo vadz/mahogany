@@ -3958,9 +3958,11 @@ void AdbTreeEntry::CopyData(const AdbTreeEntry& other)
 
 AdbData::AdbData(const AdbEntry& entry)
 {
+  // use GetFieldInternal() to copy the field values as they are stored and
+  // not those synthesized by GetField() for empty first and family names
   for ( size_t i = 0; i < AdbField_Max; i++ )
   {
-    entry.GetField(i, &m_fields[i]);
+    entry.GetFieldInternal(i, &m_fields[i]);
   }
 }
 
