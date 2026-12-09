@@ -209,6 +209,9 @@ public:
 
 private:
   wxString m_fields[AdbField_Max];
+
+  // additional e-mails are not stored in m_fields[AdbField_OtherEMails]
+  wxArrayString m_emails;
 };
 
 // ----------------------------------------------------------------------------
@@ -3962,7 +3965,20 @@ AdbData::AdbData(const AdbEntry& entry)
   // not those synthesized by GetField() for empty first and family names
   for ( size_t i = 0; i < AdbField_Max; i++ )
   {
+    // this field is not used, the e-mails are accessed separately
+    if ( i == AdbField_OtherEMails )
+      continue;
+
     entry.GetFieldInternal(i, &m_fields[i]);
+  }
+
+  const size_t count = entry.GetEMailCount();
+  m_emails.reserve(count);
+  for ( size_t n = 0; n < count; n++ )
+  {
+    wxString email;
+    entry.GetEMail(n, &email);
+    m_emails.push_back(email);
   }
 }
 
@@ -3970,7 +3986,16 @@ void AdbData::Copy(AdbEntry *entry)
 {
   for ( size_t i = 0; i < AdbField_Max; i++ )
   {
+    if ( i == AdbField_OtherEMails )
+      continue;
+
     entry->SetField(i, m_fields[i]);
+  }
+
+  entry->ClearExtraEMails();
+  for ( const auto& email : m_emails )
+  {
+    entry->AddEMail(email);
   }
 }
 
