@@ -114,7 +114,10 @@ public:
    /**
       Returns true if the address matches any of the entries in the array.
 
-      Array entries may contain wildcards (? and *).
+      Array entries may be full addresses or just domain names and may
+      contain wildcards (? and *), which are matched separately in the parts
+      before and after '@' and so never match '@' itself. The comparison is
+      case-insensitive.
 
       @param addresses the array of the addresses to check against
       @param address the address to match

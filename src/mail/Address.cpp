@@ -338,6 +338,12 @@ Address::IsInList(const wxArrayString& addresses,
          addr;
          addr = addrList->GetNext(addr) )
    {
+      // the comparison is case-insensitive: domains are case-insensitive
+      // anyhow and, while mailboxes may be case-sensitive in theory, they are
+      // practically never so, hence ignoring the case is more useful
+      const String addrMailbox = addr->GetMailbox().Lower(),
+                   addrDomain = addr->GetDomain().Lower();
+
       for ( size_t n = 0; n < count; n++ )
       {
          const wxChar * const start = addresses[n];
@@ -372,9 +378,11 @@ Address::IsInList(const wxArrayString& addresses,
             domain.assign(startAddr, endAddr);
          }
 
+         mailbox.MakeLower();
+         domain.MakeLower();
+
          // now we can finally compare the addresses
-         if ( addr->GetMailbox().Matches(mailbox) &&
-                  addr->GetDomain().Matches(domain) )
+         if ( addrMailbox.Matches(mailbox) && addrDomain.Matches(domain) )
          {
             if ( match )
                *match = addr->GetAddress();
