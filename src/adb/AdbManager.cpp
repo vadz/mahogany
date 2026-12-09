@@ -40,6 +40,8 @@
 #include "adb/AdbDataProvider.h"
 #include "adb/AdbDialogs.h"
 
+#include "pointers.h"
+
 // ----------------------------------------------------------------------------
 // options we use here
 // ----------------------------------------------------------------------------
@@ -99,6 +101,326 @@ static bool AdbLookupForEntriesOrGroups(
 // ============================================================================
 // implementation
 // ============================================================================
+
+// ----------------------------------------------------------------------------
+// lookup index
+// ----------------------------------------------------------------------------
+
+// Matches strings against the user-specified pattern in the same way as
+// AdbEntryStoredInMemory::Matches() does, but more efficiently.
+class AdbPatternMatcher
+{
+public:
+  // "how" is a combination of AdbLookup_XXX flags, but CaseSensitive is not
+  // supported: the strings passed to Matches() must be already in lower case
+  AdbPatternMatcher(const String& what, int how)
+    : m_what(what.Lower())
+  {
+    if ( how & AdbLookup_Substring )
+      m_mode = Mode::Substring;
+    else if ( how & AdbLookup_StartsWith )
+      m_mode = Mode::StartsWith;
+    else
+      m_mode = Mode::Exact;
+
+    // only use wildcard matching if really necessary, it's much slower
+    if ( m_what.find_first_of("*?") != String::npos ) {
+      switch ( m_mode ) {
+        case Mode::Substring:
+          m_what = '*' + m_what + '*';
+          break;
+
+        case Mode::StartsWith:
+          m_what += '*';
+          break;
+
+        case Mode::Exact:
+        case Mode::Wildcard:
+          break;
+      }
+
+      m_mode = Mode::Wildcard;
+    }
+  }
+
+  bool Matches(const String& s) const
+  {
+    switch ( m_mode ) {
+      case Mode::Exact:
+        return s == m_what;
+
+      case Mode::StartsWith:
+        return s.StartsWith(m_what);
+
+      case Mode::Substring:
+        return s.find(m_what) != String::npos;
+
+      case Mode::Wildcard:
+        return s.Matches(m_what);
+    }
+
+    return false;
+  }
+
+private:
+  enum class Mode { Exact, StartsWith, Substring, Wildcard };
+
+  String m_what;
+  Mode m_mode;
+};
+
+// Index of all entries and groups of a book allowing to look them up quickly.
+//
+// Both entries and groups are stored in the order in which GroupLookup()
+// visits them, so that searching the index returns the results in the same
+// order as searching the book itself would.
+class AdbLookupIndex
+{
+public:
+  // used as group index of the entries in the root group, i.e. the book
+  static constexpr size_t ROOT_GROUP = static_cast<size_t>(-1);
+
+  struct Group
+  {
+    size_t parent;          // index of the parent group or ROOT_GROUP
+    String name;            // name of the group
+    String nameLower;       // and the same name in lower case
+  };
+
+  struct Entry
+  {
+    size_t group;           // index of the containing group or ROOT_GROUP
+    String name;            // name of the entry in this group
+
+    // all the fields below are in lower case
+    String nickName,
+           fullName,
+           organization,
+           homePage;
+
+    // all e-mail addresses with the main one coming first
+    std::vector<String> emails;
+
+    // returns the same value as AdbEntry::Matches() would
+    int Matches(const AdbPatternMatcher& matcher, int where) const;
+  };
+
+  AdbLookupIndex(AdbBook *book, unsigned long generation)
+    : m_generation(generation)
+  {
+    AddGroup(book, ROOT_GROUP);
+  }
+
+  unsigned long GetGeneration() const { return m_generation; }
+
+  const std::vector<Group>& GetGroups() const { return m_groups; }
+
+  // indices of the groups in the order in which they're found by lookup,
+  // which is different from the order of GetGroups() which always has
+  // parents before their children
+  const std::vector<size_t>& GetGroupsLookupOrder() const
+    { return m_groupsLookupOrder; }
+
+  const std::vector<Entry>& GetEntries() const { return m_entries; }
+
+  // descriptions of the entries never used for expansion (these entries are
+  // not included in GetEntries() at all)
+  const wxSortedArrayString& GetEntriesToIgnore() const
+    { return m_entriesToIgnore; }
+
+private:
+  void AddGroup(AdbEntryGroup *group, size_t groupIndex);
+
+  const unsigned long m_generation;
+
+  std::vector<Group> m_groups;
+  std::vector<size_t> m_groupsLookupOrder;
+  std::vector<Entry> m_entries;
+  wxSortedArrayString m_entriesToIgnore;
+};
+
+int
+AdbLookupIndex::Entry::Matches(const AdbPatternMatcher& matcher, int where) const
+{
+  if ( (where & AdbLookup_NickName) && matcher.Matches(nickName) )
+    return AdbLookup_NickName;
+  if ( (where & AdbLookup_FullName) && matcher.Matches(fullName) )
+    return AdbLookup_FullName;
+  if ( (where & AdbLookup_Organization) && matcher.Matches(organization) )
+    return AdbLookup_Organization;
+  if ( (where & AdbLookup_HomePage) && matcher.Matches(homePage) )
+    return AdbLookup_HomePage;
+
+  if ( where & AdbLookup_EMail ) {
+    for ( const auto& email : emails ) {
+      if ( matcher.Matches(email) )
+        return AdbLookup_EMail;
+    }
+  }
+
+  return 0;
+}
+
+void AdbLookupIndex::AddGroup(AdbEntryGroup *group, size_t groupIndex)
+{
+  // subgroups come first, as in GroupLookup()
+  wxArrayString names;
+  group->GetGroupNames(names);
+  for ( const auto& name : names ) {
+    RefCounter<AdbEntryGroup> subgroup(group->GetGroup(name));
+    if ( !subgroup )
+      continue;
+
+    const size_t subgroupIndex = m_groups.size();
+    m_groups.push_back({groupIndex, name, name.Lower()});
+
+    AddGroup(subgroup.get(), subgroupIndex);
+
+    m_groupsLookupOrder.push_back(subgroupIndex);
+  }
+
+  names.clear();
+  group->GetEntryNames(names);
+  for ( const auto& name : names ) {
+    RefCounter<AdbEntry> entry(group->GetEntry(name));
+    if ( !entry )
+      continue;
+
+    if ( entry->GetField(AdbField_ExpandPriority) == "-1" ) {
+      m_entriesToIgnore.Add(entry->GetDescription());
+      continue;
+    }
+
+    String s;
+    auto getField = [&entry, &s](AdbField field) {
+      entry->GetFieldInternal(field, &s);
+      return s.Lower();
+    };
+
+    Entry e;
+    e.group = groupIndex;
+    e.name = name;
+    e.nickName = getField(AdbField_NickName);
+    e.fullName = getField(AdbField_FullName);
+    e.organization = getField(AdbField_Organization);
+    e.homePage = getField(AdbField_HomePage);
+
+    const size_t count = entry->GetEMailCount();
+    e.emails.reserve(count + 1);
+    e.emails.push_back(getField(AdbField_EMail));
+    for ( size_t n = 0; n < count; n++ ) {
+      entry->GetEMail(n, &s);
+      e.emails.push_back(s.Lower());
+    }
+
+    m_entries.push_back(std::move(e));
+  }
+}
+
+AdbBook::AdbBook() = default;
+AdbBook::~AdbBook() = default;
+
+const AdbLookupIndex *AdbBook::GetLookupIndex()
+{
+  const unsigned long generation = GetGeneration();
+  if ( !generation )
+    return nullptr;
+
+  if ( !m_lookupIndex || m_lookupIndex->GetGeneration() != generation ) {
+    m_lookupIndex.reset(); // free the memory used by the old one first
+    m_lookupIndex = std::make_unique<AdbLookupIndex>(this, generation);
+  }
+
+  return m_lookupIndex.get();
+}
+
+// Provides the group objects for the groups in the index, creating them only
+// when they're needed.
+class AdbIndexGroups
+{
+public:
+  AdbIndexGroups(AdbBook *book, const AdbLookupIndex& index)
+    : m_book(book), m_index(index), m_groups(index.GetGroups().size())
+  {
+  }
+
+  // returns nullptr if the group couldn't be created, the returned pointer
+  // must not be DecRef()'d
+  AdbEntryGroup *Get(size_t n)
+  {
+    if ( n == AdbLookupIndex::ROOT_GROUP )
+      return m_book;
+
+    if ( !m_groups[n] ) {
+      const auto& group = m_index.GetGroups()[n];
+      if ( AdbEntryGroup *parent = Get(group.parent) )
+        m_groups[n].attach(parent->GetGroup(group.name));
+    }
+
+    return m_groups[n].get();
+  }
+
+private:
+  AdbBook * const m_book;
+  const AdbLookupIndex& m_index;
+  std::vector<RefCounter<AdbEntryGroup>> m_groups;
+};
+
+// does the same thing as GroupLookup() but using the index
+static void IndexLookup(ArrayAdbEntries& aEntries,
+                        ArrayAdbEntries *aMoreEntries,
+                        AdbBook *book,
+                        const AdbLookupIndex& index,
+                        const String& what,
+                        int where,
+                        int how,
+                        ArrayAdbGroups *aGroups,
+                        const wxSortedArrayString& entriesToIgnore)
+{
+  AdbIndexGroups groups(book, index);
+
+  if ( aGroups ) {
+    const String nameMatch = what.Lower() + _T('*');
+
+    if ( book->GetName().Lower().Matches(nameMatch) ) {
+      book->IncRef();
+      aGroups->push_back(book);
+    }
+
+    for ( size_t n : index.GetGroupsLookupOrder() ) {
+      if ( index.GetGroups()[n].nameLower.Matches(nameMatch) ) {
+        if ( AdbEntryGroup *group = groups.Get(n) ) {
+          group->IncRef();
+          aGroups->push_back(group);
+        }
+      }
+    }
+  }
+
+  const AdbPatternMatcher matcher(what, how);
+  for ( const auto& e : index.GetEntries() ) {
+    const int match = e.Matches(matcher, where);
+    if ( !match )
+      continue;
+
+    AdbEntryGroup *group = groups.Get(e.group);
+    AdbEntry *pEntry = group ? group->GetEntry(e.name) : nullptr;
+    if ( !pEntry )
+      continue;
+
+    if ( !entriesToIgnore.empty() &&
+          entriesToIgnore.Index(pEntry->GetDescription()) != wxNOT_FOUND ) {
+      pEntry->DecRef();
+      continue;
+    }
+
+    // see the comment in GroupLookup()
+    if ( match == AdbLookup_NickName || !aMoreEntries )
+      aEntries.push_back(pEntry);
+    else
+      aMoreEntries->push_back(pEntry);
+  }
+}
 
 // ----------------------------------------------------------------------------
 // global functions
@@ -241,11 +563,35 @@ AdbLookupForEntriesOrGroups(ArrayAdbEntries& aEntries,
   if ( paBooks == nullptr || paBooks->empty() )
     paBooks = &gs_booksCache;
 
+  // the index only supports case-insensitive search
+  const bool useIndex = !(how & AdbLookup_CaseSensitive);
+
+  // get the indices first, as we need to exclude the entries ignored in any
+  // of the books, even if they come before the book containing the entry
   wxSortedArrayString entriesToIgnore;
+  std::vector<const AdbLookupIndex *> indices;
+  indices.reserve(paBooks->size());
+  for ( AdbBook *book : *paBooks ) {
+    const AdbLookupIndex *index = useIndex ? book->GetLookupIndex() : nullptr;
+    if ( index ) {
+      for ( const auto& desc : index->GetEntriesToIgnore() )
+        entriesToIgnore.Add(desc);
+    }
+
+    indices.push_back(index);
+  }
+
   size_t nBookCount = paBooks->size();
   for ( size_t nBook = 0; nBook < nBookCount; nBook++ ) {
-    GroupLookup(aEntries, aMoreEntries,
-                (*paBooks)[nBook], what, where, how, aGroups, &entriesToIgnore);
+    AdbBook *book = (*paBooks)[nBook];
+    if ( const AdbLookupIndex *index = indices[nBook] ) {
+      IndexLookup(aEntries, aMoreEntries, book, *index, what, where, how,
+                  aGroups, entriesToIgnore);
+    }
+    else {
+      GroupLookup(aEntries, aMoreEntries,
+                  book, what, where, how, aGroups, &entriesToIgnore);
+    }
   }
 
   // return true if something found
@@ -262,6 +608,13 @@ bool AdbLookup(ArrayAdbEntries& aEntries,
 {
    if ( !group )
       return AdbLookupForEntriesOrGroups(aEntries, nullptr, what, where, how, nullptr);
+
+   // if the group is a book, i.e. has no parent, we can use its index
+   if ( !static_cast<AdbElement *>(group)->GetGroup() ) {
+      const ArrayAdbBooks books{static_cast<AdbBook *>(group)};
+      return AdbLookupForEntriesOrGroups(aEntries, nullptr, what, where, how,
+                                         &books);
+   }
 
    // look just in this group
    GroupLookup(aEntries, nullptr, group, what, where, how);

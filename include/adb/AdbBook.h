@@ -15,6 +15,10 @@
 
 #include "adb/AdbEntry.h"    // the base class declaration
 
+#include <memory>
+
+class AdbLookupIndex;
+
 /**
   An address book contains entries and groups of entries. There are two sorts
   of address book: local and others. We assume that the entries of the local
@@ -59,9 +63,29 @@ public:
     // can we edit it?
   virtual bool IsReadOnly() const = 0;
 
+    // return a number changing whenever anything in the book changes or 0 if
+    // this is not supported: in the latter case lookups in this book can't
+    // use the index and are much slower
+  virtual unsigned long GetGeneration() const { return 0; }
+
+    // get the index used for fast lookups in this book, (re)creating it if
+    // necessary, or nullptr if the book doesn't support generations
+    //
+    // this is implemented in AdbManager.cpp and only used there
+  const AdbLookupIndex *GetLookupIndex();
+
   // operations
     // flush changes to the persistent storage
   virtual bool Flush() { return true; }
+
+protected:
+  // both ctor and dtor are defined out of line because the index type is
+  // only declared here
+  AdbBook();
+  virtual ~AdbBook();
+
+private:
+  std::unique_ptr<AdbLookupIndex> m_lookupIndex;
 };
 
 #endif  //_ADBBOOK_H
