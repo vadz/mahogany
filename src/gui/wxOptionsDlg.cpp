@@ -511,6 +511,7 @@ enum ConfigFields
    ConfigField_AutoCollectSenderOnly,
    ConfigField_AutoCollectNameless,
    ConfigField_AutoCollectOutgoing,
+   ConfigField_AutoCollectIgnoreGenerated,
    ConfigField_AutoCollectIgnoreHelp,
    ConfigField_AutoCollectIgnore,
    ConfigField_WhiteListHelp,
@@ -1758,6 +1759,7 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
    { gettext_noop("Autocollect only &senders' addresses"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Ignore addresses without &names"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Collect addresses in &outgoing mail"), Field_Bool, -1 },
+   { gettext_noop("Ignore a&utomatically generated addresses"), Field_Bool, -1 },
    { gettext_noop("\nAddresses matching any of the entries below are never "
                   "autocollected. The entries may be either full\n"
                   "addresses or just domain names and may contain '*' and "
@@ -2312,6 +2314,7 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_AUTOCOLLECT_SENDER),
    CONFIG_ENTRY(MP_AUTOCOLLECT_NAMED),
    CONFIG_ENTRY(MP_AUTOCOLLECT_OUTGOING),
+   CONFIG_ENTRY(MP_AUTOCOLLECT_IGNORE_GENERATED),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_AUTOCOLLECT_IGNORE),
    CONFIG_NONE(),

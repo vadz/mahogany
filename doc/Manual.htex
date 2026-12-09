@@ -2561,6 +2561,13 @@ You may with to autocollect only addresses which have a full name
 - in this case you should check this option. If it is off and the
 address has no name, the first part of e-mail address (the one preceding
 the '@' symbol) will be used instead of the name.
+\item \textbf{Ignore automatically generated addresses}\\
+If this option is on, which is the default, the addresses which seem to be
+generated automatically are not collected. These are the addresses containing
+long random-looking sequences of letters and digits before '@', such as
+\texttt{reply+AABD3ZOJCKTLHU5UOAKNOP53RYX7JEVBNHHB2672NI@reply.github.com},
+which are often used by notification and mass mailing services and are
+typically different in each message, making them useless to remember.
 \item \textbf{Addresses to never collect}\\
 The addresses matching any of the entries of this list are never
 autocollected. Each entry may be either a full address or just a domain

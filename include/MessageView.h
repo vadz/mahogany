@@ -462,6 +462,9 @@ protected:
       /// Addresses never to autocollect.
       wxArrayString autocollectIgnore;
 
+      /// Don't autocollect addresses which seem to be generated?
+      bool autocollectIgnoreGenerated;
+
       //@}
 
       AllProfileValues();
