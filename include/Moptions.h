@@ -384,6 +384,7 @@ extern const MOption MP_AUTOCOLLECT_ADB;
 extern const MOption MP_AUTOCOLLECT_NAMED;
 extern const MOption MP_AUTOCOLLECT_SENDER;
 extern const MOption MP_AUTOCOLLECT_OUTGOING;
+extern const MOption MP_AUTOCOLLECT_IGNORE;
 extern const MOption MP_INCFAX_SUPPORT;
 extern const MOption MP_INCFAX_DOMAINS;
 extern const MOption MP_ADB_SUBSTRINGEXPANSION;
@@ -1172,6 +1173,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define   MP_AUTOCOLLECT_OUTGOING_NAME     "AutoCollectOutgoing"
 /// Autocollect entries with names only?
 #define   MP_AUTOCOLLECT_NAMED_NAME "AutoCollectNamed"
+/// Addresses never to autocollect
+#define   MP_AUTOCOLLECT_IGNORE_NAME "AutoCollectIgnore"
 /// support efax style incoming faxes
 #define MP_INCFAX_SUPPORT_NAME      "IncomingFaxSupport"
 /// domains from which to support faxes, semicolon delimited
@@ -2180,6 +2183,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define   MP_AUTOCOLLECT_OUTGOING_DEFVAL     1L
 /// Autocollect entries with names only?
 #define   MP_AUTOCOLLECT_NAMED_DEFVAL 0L
+/// Addresses never to autocollect
+#define   MP_AUTOCOLLECT_IGNORE_DEFVAL "*noreply*@*"
 
 /// Default names for the SSL and crypto libraries
 #ifdef OS_UNIX

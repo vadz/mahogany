@@ -59,6 +59,7 @@ void AutoCollectAddresses(const Message *message,
                           MAction autocollectFlag,
                           bool senderOnly,
                           bool collectNamed,
+                          const wxArrayString& addressesToIgnore,
                           const String& bookName,
                           const String& groupName,
                           wxFrame *frame)
@@ -98,6 +99,7 @@ void AutoCollectAddresses(const Message *message,
                                addr->GetName(),
                                autocollectFlag,
                                collectNamed,
+                               addressesToIgnore,
                                bookName,
                                groupName,
                                frame);
@@ -112,10 +114,18 @@ void AutoCollectAddress(const String& email,
                         const String& nameOrig,
                         MAction autocollectFlag,
                         bool collectNamed,
+                        const wxArrayString& addressesToIgnore,
                         const String& bookName,
                         const String& groupName,
                         wxFrame *frame)
 {
+   if ( !addressesToIgnore.empty() &&
+         Address::IsInList(addressesToIgnore, email) )
+   {
+      wxLogTrace("adb", "Not autocollecting ignored address \"%s\".", email);
+      return;
+   }
+
    String name = MIME::DecodeHeader(nameOrig);
 
    // we need an address and a name

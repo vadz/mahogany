@@ -459,6 +459,9 @@ protected:
       /// Name of the ADB book to use for autocollect.
       String autocollectBookName;
 
+      /// Addresses never to autocollect.
+      wxArrayString autocollectIgnore;
+
       //@}
 
       AllProfileValues();

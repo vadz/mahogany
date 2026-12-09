@@ -2561,6 +2561,19 @@ You may with to autocollect only addresses which have a full name
 - in this case you should check this option. If it is off and the
 address has no name, the first part of e-mail address (the one preceding
 the '@' symbol) will be used instead of the name.
+\item \textbf{Addresses to never collect}\\
+The addresses matching any of the entries of this list are never
+autocollected. Each entry may be either a full address or just a domain
+name, which matches all addresses in this domain, and may contain
+'*' and '?' wildcards. The parts of the entry before and after '@' are
+matched separately, so the wildcards never match '@' itself, and the case
+is ignored. By default, this list contains \texttt{*noreply*@*} which
+excludes all addresses containing ``noreply'' before '@'.
+
+Another use of this option is ignoring the reply addresses in the
+notification messages sent by GitHub or GitLab, which are different for each
+thread, so that collecting them is not useful: just add their domains,
+\texttt{reply.github.com} and \texttt{incoming.gitlab.com}, to this list.
 \item \textbf{Whitelist}\\
 Spam filter option "No match in whitelist" uses this address book.
 \item \textbf{Equivalent addresses}\\

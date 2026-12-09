@@ -511,6 +511,8 @@ enum ConfigFields
    ConfigField_AutoCollectSenderOnly,
    ConfigField_AutoCollectNameless,
    ConfigField_AutoCollectOutgoing,
+   ConfigField_AutoCollectIgnoreHelp,
+   ConfigField_AutoCollectIgnore,
    ConfigField_WhiteListHelp,
    ConfigField_WhiteList,
    ConfigField_NeverSendToAddressesHelp,
@@ -1756,6 +1758,14 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
    { gettext_noop("Autocollect only &senders' addresses"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Ignore addresses without &names"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Collect addresses in &outgoing mail"), Field_Bool, -1 },
+   { gettext_noop("\nAddresses matching any of the entries below are never "
+                  "autocollected. The entries may be either full\n"
+                  "addresses or just domain names and may contain '*' and "
+                  "'?' wildcards which never match '@',\n"
+                  "e.g. \"*noreply*@*\" ignores all addresses with "
+                  "\"noreply\" before '@'. Case is ignored."),
+                                                    Field_Message, -1 },
+   { gettext_noop("Addresses to never &collect"),   Field_List, -1 },
 
    { gettext_noop("\nWhite list is the list of addresses which always pass "
                   "through the built-in spam filter."),
@@ -2302,6 +2312,8 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_AUTOCOLLECT_SENDER),
    CONFIG_ENTRY(MP_AUTOCOLLECT_NAMED),
    CONFIG_ENTRY(MP_AUTOCOLLECT_OUTGOING),
+   CONFIG_NONE(),
+   CONFIG_ENTRY(MP_AUTOCOLLECT_IGNORE),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_WHITE_LIST),
    CONFIG_NONE(),
@@ -4286,12 +4298,19 @@ wxOptionsPageAdb::wxOptionsPageAdb(MBookCtrl *parent,
    lboxDataNeverSendToList->m_lboxDlgPers = _T("LastNeverSendToList");
    lboxDataNeverSendToList->m_next = lboxDataWhiteList;
 
+   LboxData *lboxDataAutoCollectIgnore = new LboxData;
+   lboxDataAutoCollectIgnore->m_idListbox = ConfigField_AutoCollectIgnore;
+   lboxDataAutoCollectIgnore->m_lboxDlgTitle = _("Addresses to never collect");
+   lboxDataAutoCollectIgnore->m_lboxDlgPrompt = _("Address or domain");
+   lboxDataAutoCollectIgnore->m_lboxDlgPers = _T("LastAutoCollectIgnoreList");
+   lboxDataAutoCollectIgnore->m_next = lboxDataNeverSendToList;
+
    LboxData *lboxDataEquivList = new LboxData;
    lboxDataEquivList->m_idListbox = ConfigField_EquivAddresses;
    lboxDataEquivList->m_lboxDlgTitle = _("Equivalent addresses");
    lboxDataEquivList->m_lboxDlgPrompt = _("Pair of equivalent addresses");
    lboxDataEquivList->m_lboxDlgPers = _T("LastEquivList");
-   lboxDataEquivList->m_next = lboxDataNeverSendToList;
+   lboxDataEquivList->m_next = lboxDataAutoCollectIgnore;
 
    m_lboxData = lboxDataEquivList;
 }

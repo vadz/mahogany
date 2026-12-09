@@ -21,6 +21,8 @@ class Message;
     @param autocollectFlag M_ACTION_NEVER, M_ACTION_ALWAYS or M_ACTION_PROMPT
     @param senderOnly if true, only collect sender's address
     @param collectNamed if true, only collect addresses with a name
+    @param addressesToIgnore addresses or domains, possibly containing
+      wildcards, which are never collected (see Address::IsInList())
     @param bookName the address book name for auto collection
     @param groupName the subgroup name in bookName where to put new entries
     @param frame optional pointer to a frame for displaying status messages
@@ -29,6 +31,7 @@ extern void AutoCollectAddresses(const Message *message,
                                  MAction autocollectFlag,
                                  bool senderOnly,
                                  bool collectNamed,
+                                 const wxArrayString& addressesToIgnore,
                                  const String& bookName,
                                  const String& groupName,
                                  class wxFrame *frame = nullptr);
@@ -39,6 +42,8 @@ extern void AutoCollectAddresses(const Message *message,
     @param name  User name or empty
     @param autocollectFlag M_ACTION_NEVER, M_ACTION_ALWAYS or M_ACTION_PROMPT
     @param collectNamed if true, only collect addresses with a name
+    @param addressesToIgnore addresses or domains, possibly containing
+      wildcards, which are never collected (see Address::IsInList())
     @param bookName the address book name for auto collection
     @param groupName the subgroup name in bookName where to put new entries
     @param frame optional pointer to a frame for displaying status messages
@@ -47,6 +52,7 @@ extern void AutoCollectAddress(const String& email,
                                const String& name,
                                MAction autocollectFlag,
                                bool collectNamed,
+                               const wxArrayString& addressesToIgnore,
                                const String& bookName,
                                const String& groupName,
                                class wxFrame *frame = nullptr);

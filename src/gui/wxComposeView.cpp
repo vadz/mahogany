@@ -120,6 +120,7 @@ extern const MOption MP_AUTOCOLLECT_INCOMING;
 extern const MOption MP_AUTOCOLLECT_ADB;
 extern const MOption MP_AUTOCOLLECT_NAMED;
 extern const MOption MP_AUTOCOLLECT_OUTGOING;
+extern const MOption MP_AUTOCOLLECT_IGNORE;
 extern const MOption MP_CHECK_ATTACHMENTS_REGEX;
 extern const MOption MP_CHECK_FORGOTTEN_ATTACHMENTS;
 extern const MOption MP_COMPOSE_BCC;
@@ -2894,6 +2895,8 @@ wxComposeView::SaveRecipientsAddresses(MAction collect,
    static RecipientType types[] = { Recipient_To, Recipient_Cc, Recipient_Bcc };
 
    const bool namedOnly = READ_CONFIG_BOOL(m_Profile, MP_AUTOCOLLECT_NAMED);
+   const wxArrayString
+      ignore(strutil_restore_array(READ_CONFIG_TEXT(m_Profile, MP_AUTOCOLLECT_IGNORE)));
 
    for ( size_t n = 0; n < WXSIZEOF(types); ++n )
    {
@@ -2914,6 +2917,7 @@ wxComposeView::SaveRecipientsAddresses(MAction collect,
                field->GetName(),
                collect,
                namedOnly,
+               ignore,
                book,
                group
             );

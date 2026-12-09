@@ -106,6 +106,7 @@ extern const MOption MP_AUTOCOLLECT_INCOMING;
 extern const MOption MP_AUTOCOLLECT_ADB;
 extern const MOption MP_AUTOCOLLECT_SENDER;
 extern const MOption MP_AUTOCOLLECT_NAMED;
+extern const MOption MP_AUTOCOLLECT_IGNORE;
 extern const MOption MP_HIGHLIGHT_URLS;
 extern const MOption MP_INCFAX_DOMAINS;
 extern const MOption MP_INCFAX_SUPPORT;
@@ -573,7 +574,8 @@ MessageView::AllProfileValues::operator==(const AllProfileValues& other) const
           // appearance, so ignore them for the purpose of this comparison
 #if 0
           CMP(autocollect) && CMP(autocollectSenderOnly) &&
-          CMP (autocollectNamed) CMP(autocollectBookName) &&
+          CMP(autocollectNamed) && CMP(autocollectBookName) &&
+          CMP(autocollectIgnore) &&
 #endif // 0
 #ifdef HAVE_XFACES
           CMP(showFaces) &&
@@ -1282,6 +1284,8 @@ MessageView::ReadAllSettings(AllProfileValues *settings)
    settings->autocollectSenderOnly =  READ_CONFIG(profile, MP_AUTOCOLLECT_SENDER);
    settings->autocollectNamed =  READ_CONFIG(profile, MP_AUTOCOLLECT_NAMED);
    settings->autocollectBookName = READ_CONFIG_TEXT(profile, MP_AUTOCOLLECT_ADB);
+   settings->autocollectIgnore =
+      strutil_restore_array(READ_CONFIG_TEXT(profile, MP_AUTOCOLLECT_IGNORE));
 #ifdef HAVE_XFACES
    settings->showFaces = READ_CONFIG_BOOL(profile, MP_SHOW_XFACES);
 #endif // HAVE_XFACES
@@ -4003,6 +4007,7 @@ MessageView::DoShowMessage(Message *mailMessage)
                               m_ProfileValues.autocollect,
                               m_ProfileValues.autocollectSenderOnly != 0,
                               m_ProfileValues.autocollectNamed != 0,
+                              m_ProfileValues.autocollectIgnore,
                               m_ProfileValues.autocollectBookName,
                               GetFolderName(),
                               GetParentFrame());
