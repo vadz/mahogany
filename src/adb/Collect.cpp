@@ -271,7 +271,15 @@ void AutoCollectAddress(const String& email,
                   entry->SetField(AdbField_FullName, name);
                   entry->SetField(AdbField_EMail, email);
 
-                  wxString comment;
+                  // providers supporting metadata store this information in
+                  // it, but keep the comment for those which don't
+                  AdbEntryMetadata meta = entry->GetMetadata();
+                  if ( !meta.id.empty() )
+                  {
+                     meta.autoCollected = true;
+                     entry->SetMetadata(meta);
+                  }
+                  else
                   {
                      // get the timestamp
                      time_t timeNow;
@@ -282,10 +290,10 @@ void AutoCollectAddress(const String& email,
                      strftime(szBuf, WXSIZEOF(szBuf),
                               "%d/%b/%Y %H:%M:%S", ptmNow);
 
-                     comment.Printf(_("This entry was automatically added on %s."), szBuf);
+                     entry->SetField(AdbField_Comments,
+                        wxString::Format(_("This entry was automatically added on %s."), szBuf));
                   }
 
-                  entry->SetField(AdbField_Comments, comment);
                   entry->DecRef();
 
                   if ( frame )
