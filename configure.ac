@@ -1200,6 +1200,13 @@ LIBS="$BUILDDIR/lib/imap/c-client/c-client.a $LIBS"
 dnl	compface
 CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/compface -I$SOURCEDIR/src/wx/vcard"
 LIBS="$BUILDDIR/lib/compface/libcompface.a $LIBS"
+dnl	SQLite, built from the amalgamated sources in lib/Makefile
+if test ! -f "$SOURCEDIR/lib/sqlite3/sqlite3.c"; then
+	AC_MSG_ERROR([SQLite sources not found in $SOURCEDIR/lib/sqlite3, please
+run "git submodule update --init lib/sqlite3".])
+fi
+CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/sqlite3"
+LIBS="$BUILDDIR/lib/libsqlite3.a $LIBS"
 
 dnl --------------------------------------------------------------------------
 dnl final settings, concatenation of args, etc

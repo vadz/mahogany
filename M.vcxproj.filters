@@ -375,6 +375,9 @@
     <ClCompile Include="src\mail\VMessage.cpp">
       <Filter>Source Files\mail</Filter>
     </ClCompile>
+    <ClCompile Include="lib\sqlite3\sqlite3.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbDialogs.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>

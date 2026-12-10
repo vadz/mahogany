@@ -524,6 +524,12 @@
     <ClCompile Include="src\mail\ThreadJWZ.cpp" />
     <ClCompile Include="src\mail\VFolder.cpp" />
     <ClCompile Include="src\mail\VMessage.cpp" />
+    <ClCompile Include="lib\sqlite3\sqlite3.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <!-- Use the same options as in CMakeLists.txt, see the comments there. -->
+      <PreprocessorDefinitions>SQLITE_DQS=0;SQLITE_ENABLE_FTS5;SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_LIKE_DOESNT_MATCH_BLOBS;SQLITE_OMIT_DEPRECATED;SQLITE_OMIT_LOAD_EXTENSION;SQLITE_OMIT_SHARED_CACHE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbDialogs.cpp" />
     <ClCompile Include="src\adb\AdbEntry.cpp" />
     <ClCompile Include="src\adb\AdbExport.cpp" />

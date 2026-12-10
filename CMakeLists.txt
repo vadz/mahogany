@@ -250,6 +250,33 @@ endif()
 # Add subdirectories for libraries
 add_subdirectory(lib/imap)
 add_subdirectory(lib/compface)
+
+# SQLite is used directly from the amalgamated sources in a submodule, which
+# can't contain our CMakeLists.txt, so define the target for it here.
+set(SQLITE3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/lib/sqlite3)
+if(NOT EXISTS ${SQLITE3_DIR}/sqlite3.c)
+  message(FATAL_ERROR "SQLite sources not found in ${SQLITE3_DIR}, please "
+                      "run \"git submodule update --init lib/sqlite3\".")
+endif()
+add_library(mahogany_sqlite3 STATIC ${SQLITE3_DIR}/sqlite3.c)
+target_link_libraries(mahogany_sqlite3 PRIVATE mahogany_c_library_common)
+target_include_directories(mahogany_sqlite3 SYSTEM PUBLIC ${SQLITE3_DIR})
+# Use the options recommended at https://sqlite.org/compile.html, except for
+# those changing the behaviour visible to the application.
+target_compile_definitions(mahogany_sqlite3 PRIVATE
+  SQLITE_DQS=0
+  SQLITE_DEFAULT_MEMSTATUS=0
+  SQLITE_LIKE_DOESNT_MATCH_BLOBS
+  SQLITE_OMIT_DEPRECATED
+  SQLITE_OMIT_LOAD_EXTENSION
+  SQLITE_OMIT_SHARED_CACHE
+)
+# Other libraries used by the application, e.g. WebKit, may use the system
+# SQLite and our copy must not be used by them instead of it, so ensure our
+# symbols are not exported from the executable.
+if(IS_GCC_LIKE)
+  target_compile_options(mahogany_sqlite3 PRIVATE -fvisibility=hidden)
+endif()
 if(USE_DSPAM)
   add_subdirectory(lib/dspam)
 endif()

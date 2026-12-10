@@ -4,3 +4,6 @@
 [submodule "lib/catch2"]
 	path = lib/catch2
 	url = https://github.com/catchorg/Catch2.git
+[submodule "lib/sqlite3"]
+	path = lib/sqlite3
+	url = https://github.com/vadz/sqlite-amalgamation.git

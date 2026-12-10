@@ -449,6 +449,7 @@ endif()
 target_link_libraries(mahogany PRIVATE
   mahogany_imap
   mahogany_compface
+  mahogany_sqlite3
   mahogany_versit
   ${wxWidgets_LIBRARIES}
   ${PLATFORM_LIBS}
