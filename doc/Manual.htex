@@ -2592,37 +2592,6 @@ John Doe are filtered to and you reply to the message sent from the second
 address, the two addresses won't be duplicated in the composer window.
 \end{itemize}
 
-In addition to its own built-in addressbook format, Mahogany also
-supports the addressbook files of the BBDB addressbook used with Emacs
-(see \ref{BBDB}). Some settings can be set here which apply only
-to the BBDB addressbook support:
-
-\begin{itemize}
-\item \textbf{Ignore entries without names}\\
-BBDB can store entries which have only an e-mail address with them,
-but no name. If you set this option, Mahogany will discard such entries.
-\item \textbf{Generate unique aliases}\\
-Setting this option allows Mahogany to ensure that all aliases are
-unique. If two entries have the same alias, one of them will be modified
-to distinguish them. This is especially useful in conjuction with
-the following option. If this option is set, reading in of BBDB addressbooks
-is slowed down considerably. However, setting it once, then saving
-the addressbook and disabling it, will make sure that all aliases
-are unique without slowing down subsequent loading of the addressbook
-the next time it is used.
-\item \textbf{Name for nameless entries}\\
-If Mahogany finds entries without a name and is not set to ignore
-it, this name will be used for such entries. It can be combined with
-the option to generate unique aliases.
-\item \textbf{Save on exit}\\
-As saving BBDB addressbook can potentially lead to some loss of information
-in the original database file (BBDB and Mahogany support different
-fields), you can choose whether you want Mahogany to automatically
-save the data on exit or ask you for confirmation. Read section \ref{BBDB}
-for more details about how BBDB and Mahogany differ in interpreting
-the database.
-\end{itemize}
-
 \paragraph{Helpers\_4106\_}
 
 \label{HelpersPage}On this page you can customise which external
@@ -2860,11 +2829,8 @@ after you re-started Mahogany!}
 
 \section{The Address Database\_3000\_\label{AddressDatabase}}
 
-Mahogany has a built-in address book system with flexible support
-for different addressbook formats. It can be easily expanded to handle
-other programs' file formats and at present supports three formats -
-it's own ADB format (\ref{ADB}), (X)Emacs' BBDB (\ref{BBDB}) address
-book format, and simple one address per line file (\ref{LineADB}).
+Mahogany has a built-in address book system using its own ADB format
+(\ref{ADB}), but address books in other formats can be imported into it.
 Generally the address books are ordered hierarchically,
 with the possibility to order entries in groups and sub-groups in
 a tree-like fashion. Alias expansion is configurable and also handles
@@ -2939,57 +2905,6 @@ entry you're looking for.
 You may import your existing address book file by choosing the {}``Import
 book...{}''entry from the {}``Book{}'' menu - this will open the
 address book import dialog proposing you to select the
-
-
-\subsection{Support for BBDB Address Books\_3002\_}
-
-\label{BBDB}Mahogany supports reading and writing of BBDB address
-book files. BBDB is the Big Brother DataBase used with the Emacs family
-of editors. If you have an existing address book file, usually called
-\texttt{.bbdb}, you can load it into Mahogany and use it. This is
-especially useful if you have an existing file with auto-collected
-email addresses that you want to continue to use.
-
-
-\paragraph{Caution:}
-
-The BBDB address book format supports different fields than Mahogany's
-native database. When reading a BBDB file, Mahogany will only read
-the first two addresses and telephone numbers and assign them to the
-{}``Home{}'' and {}``Work{}'' addresses and phone numbers. All
-additional addresses and phone numbers, the AKA list and the comments
-will get lost. Mahogany will only save the information displayed in
-the address editor window. Currently saving of phone numbers to BBDB
-files is unsupported as it uses a different format from Mahogany.
-\textit{Therefore, reading a BBDB file and saving it back to disk
-may lead to a loss of information!}
-
-
-\subsection{One Address per Line File Address Books\_3002\_}
-
-\label{LineADB}This is probably the simplest possible address book format.
-It is useful for integration with external programs and scripts. Addresses
-are stored without name and angle brackets. Mahogany doesn't attempt to lock
-the file, so care must be taken when writing to it from both Mahogany and
-external program.
-
-
-\subsection{Support for Palm Address Books}
-
-\label{PalmADB}\emph{Mahogany} does currently support reading of
-Palm Addressbooks (referring to a {}``Palm{}'' we mean the handheld
-organizer Palm Pilot running PalmOS). For being able to do that it
-is required to include the PalmOS-Module (see below). The support
-of Palm Addressbooks is not yet fully implemented, as so far it is
-only possible to download the addresses from the Palm and to display
-them. Changing and uploading changed/new addresses to the Palm is
-something we plan to add in the next release.
-
-To display the Palm addressbook, create a new addressbook of type
-{}``PalmOS{}''. You will be asked to put your Palm into the cradle
-and to push the HotSync-button. After the download the addressbook
-is accessible in read-only mode. Restarting \emph{Mahogany} requires
-to download the addressbook again.
 
 
 \chapter{Scripting and Extending Mahogany\label{Scripting}}
@@ -3288,130 +3203,6 @@ If you want to apply rules to all incoming messages and are collecting
 mail from different servers, simply apply the rules to the {}``New
 Mail{}'' folder if you have one, alternatively you can set up rules
 for individual servers or INBOX.
-
-
-\subsection{The PalmOS Module}
-
-When 3Com released its first PalmPilots several years ago, many people
-did not believe in a success. But they were proven wrong, the Palm
-Pilot (or short: Palm) is today the most used handheld organizer.
-
-For all the people possessing one of those little helpers, the PalmOS
-Module allows (or will allow) for an easy integration of the Palm's
-data in Mahogany. In future releases there will be full support for
-addressbook synching, schedules etc. Currently you can only view the
-Palm's addressbook (see above) and use \emph{Mahogany} as your Palm
-desktop software.
-
-
-\subsubsection{Desktop functionality}
-
-As there is not really a common Palm desktop in the Unix/Linux environment
-(not like under MS Windows), we thought it a nice idea to include
-the desktop into \emph{Mahogany}. Therefore \emph{Mahogany} does allow
-to
-
-\begin{itemize}
-\item create backups of the Palm's databases using the {}``Backup{}''
-function
-\item restore the previously backup-ed databases using the {}``Restore{}''
-function
-\item install new files to the Palm using the {}``Install{}'' function
-\end{itemize}
-To use this functionality, you must of course have the PalmOS module
-enabled. You can access the functions via the Plugin menu. In addition
-to the above mentioned tasks, you can specify quite a lot of options
-to adapt for instance the backup process to your personal needs.
-
-There is an additional function not mentioned yet, labelled {}``Synchronize{}''.
-Via the configuration dialog you can specify what should happen during
-synchronization - starting with mail exchange, backups and automatic
-installations. Read the following section about the configuration
-dialog to get see how you can customize your PalmOS-Module.
-
-
-\subsubsection{The configuration dialog\_10011\_}
-
-You can configure the PalmOS module via the Plugin menu in a lot of
-ways. Let's go through every single item in the configuration dialog
-which you can access using the Plugin-Menu:
-
-\begin{description}
-\item [Synchronise~Mail]When you have this enabled, you can specify a mailbox
-which will be used as place of exchange for mails. Mails in this folder
-will be transfered to the Palm at the next hotsync and the outbox
-of the Palm's mail program will be send. This mailbox is also used
-as a configuration setting for messages sent. \emph{Mahogany} will
-use the properties of this mailbox when sending the messages retrieved
-from the Palm's Outbox. If you have enabled the {}``advanced user{}''
-option in the program preferences' identity tab, you can set up a
-separate return-address or completely different options for this mailbox
-and therefore have the mail sent from the PalmPilot with different
-settings as those sent normally. The options for user name and return
-address as set on the Palm are ignored when mails are sent with \emph{Mahogany}.
-\item [Mailbox~for~Exchange]Enter here the name of the mailbox that should
-be used for mail exchange when you have the {}``Synchronise Mail{}''
-feature enabled (see above).
-\item [Mail~disposal~mode]This specifies what to do with outgoing e-mails
-retrieved from the PalmPilot and sent. You have three options:
-
-\begin{itemize}
-\item file : move messages from Outbox to Filed mailbox on the Palm
-\item delete : delete messages after sending
-\item keep : keep messages in Palm's Outbox
-\end{itemize}
-\item [Always~do~Backup]Setting this checkbox to true will make a backup
-take place every time you {}``Synchronize{}''.
-\item [Directory~for~backup~files]This field does contain a valid directory
-path where the PalmOS-Module will store the backup of your Palm's
-databases.
-\item [Delete~no~longer~existing~backups]This checkbox determines whether
-you want files to be deleted on the PC that are residing in the backup
-directory but are not any longer on the Palm. This makes it possible
-to really keep the backup identical to the Palm, but has the disadvantage
-that you might loose data if you (accidently?) delete important data
-on the Palm and do a backup, as the backup-ed databases will be deleted
-too. So think carefully whether you do really want to do this.
-\item [Make~incremental~backup~only]Enable this checkbox if you only
-want to make an incremental backup. Using this features will speed
-the backup process up, as only changed or new databases are downloaded
-from the Palm.
-\item [Backup~all~databases]Enabling this checkbox will make the PalmOS-Module
-ignore the backup flags of the databases. By default the PalmOS-Module
-does only backup files with a set backup flag. Use this option if
-you want all files to be backup'ed.
-\item [Exclude~these~databases]Here you can specify a comma separated
-list of databases (without spaces!) that should not be backup'ed.
-\item [Do~auto-install]Using this feature enables the auto-install feature
-and everytime you {}``Synchronize{}'' the module will check the
-auto-install directory for Palm databases. If databases are found
-they will be installed and deleted without further notice!
-\item [Auto-install~directory]Specify here a directory where the files
-to be auto-installed can be found.
-\end{description}
-Besides that, some general options are available:
-
-\begin{description}
-\item [Pilot~device]Here you can specify the device where the Pilot is
-residing (this ought to be /dev/pilot under Unix/Linux and Com1: or
-Com2: under MS Windows (not yet supported)).
-\item [Connection~speed]You have the choice beetween different hotsync
-speeds ({}``connection speed{}''), measured in baud.
-\item [Try~to~lock~device]You can force a lock of the above set device
-by enabling {}``Try to lock device{}''
-\end{description}
-
-\subsubsection{Accessing the Palms}
-
-There is the {}``general{}'' approach to get the Palm databases
-on your computer and the more selective one. For the first one, just
-use the {}``Synchronize{}'' menu point in the plugin menu. Depending
-on what you have enabled in the configuration dialog (see above),
-different actions will be taken (backup, mail exchange, ...).
-
-If you only want to update your backup or to install a file or to
-restore your Palm's contents, you can access these functions individually
-by using the corresponding menu points in the plugin menu.
 
 
 \chapter{Getting Help and Support}

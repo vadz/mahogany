@@ -18,16 +18,6 @@ SRC	:=	$(filter-out modules/Calendar.cpp, $(SRC))
 
 MOD	:= $(SRC:.cpp=.so)
 
-ifdef PISOCK_LIB
-LDFLAGS_modules_PalmOS_so := $(PISOCK_LIB)
-ifdef LIBMAL_SRC
-CPPFLAGS_modules_PalmOS_o := -DMALSYNC -DHAVE_LIBMAL -I$(LIBMAL_SRC)
-CPPFLAGS_modules_PalmOS_so := -DMALSYNC -DHAVE_LIBMAL -I$(LIBMAL_SRC)
-endif
-else
-MOD	:= $(filter-out modules/PalmOS.so, $(MOD))
-endif
-
 MSOS	+= $(MOD)
 
 MSGSRC	+= $(SRC)

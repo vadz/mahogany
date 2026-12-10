@@ -132,10 +132,6 @@ extern const MOption MP_PRINT_TOPMARGIN_Y;
 extern const MOption MP_PRINT_BOTTOMMARGIN_X;
 extern const MOption MP_PRINT_BOTTOMMARGIN_Y;
 extern const MOption MP_PRINT_PREVIEWZOOM;
-extern const MOption MP_BBDB_GENERATEUNIQUENAMES;
-extern const MOption MP_BBDB_IGNOREANONYMOUS;
-extern const MOption MP_BBDB_ANONYMOUS;
-extern const MOption MP_BBDB_SAVEONEXIT;
 extern const MOption MP_PERSONALNAME;
 extern const MOption MP_ORGANIZATION;
 extern const MOption MP_CURRENT_IDENTITY;
@@ -684,17 +680,6 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define MP_PRINT_BOTTOMMARGIN_Y_NAME   "PrintMarginBottom"
 /// zoom level in print preview
 #define MP_PRINT_PREVIEWZOOM_NAME   "PrintPreviewZoom"
-//@}
-/**@name for BBDB address book support */
-//@{
-/// generate unique names
-#define   MP_BBDB_GENERATEUNIQUENAMES_NAME   "BbdbGenerateUniqueNames"
-/// ignore entries without names
-#define   MP_BBDB_IGNOREANONYMOUS_NAME      "BbdbIgnoreAnonymous"
-/// name for anonymous entries, when neither first nor family name are set
-#define   MP_BBDB_ANONYMOUS_NAME         "BbdbAnonymousName"
-/// save on exit, 0=no, 1=ask, 2=always
-#define   MP_BBDB_SAVEONEXIT_NAME  "BbdbSaveOnExit"
 //@}
 /**@name For Profiles: */
 //@{
@@ -1550,17 +1535,6 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define MP_PRINT_BOTTOMMARGIN_Y_DEFVAL 0L
 /// zoom level in print preview
 #define MP_PRINT_PREVIEWZOOM_DEFVAL   100L
-//@}
-/**@name for BBDB address book support */
-//@{
-/// generate unique names
-#define   MP_BBDB_GENERATEUNIQUENAMES_DEFVAL   0L
-/// ignore entries without names
-#define   MP_BBDB_IGNOREANONYMOUS_DEFVAL      0L
-/// name for anonymous entries, when neither first nor family name are set
-#define   MP_BBDB_ANONYMOUS_DEFVAL   "anonymous"
-/// save on exit, 0=no, 1=ask, 2=always
-#define   MP_BBDB_SAVEONEXIT_DEFVAL  (long)M_ACTION_PROMPT
 //@}
 /**@name For Profiles: */
 //@{

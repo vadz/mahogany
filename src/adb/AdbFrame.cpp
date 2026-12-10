@@ -561,9 +561,7 @@ public:
     Book,
     Address,
     Opened,
-    Closed,
-    PalmOSBook, // if changes from 5, must be changed in ProvPalm.h, too!
-    BbdbBook // if changes from 5, must be changed in ProvBbdb.cpp, too!
+    Closed
   };
 
 private:
@@ -1458,19 +1456,6 @@ void wxAdbEditFrame::RestoreSettings1()
     }
 
     m_astrProviders.Add(nameDef);
-
-    // under Unix, use the ADB for the users from /etc/passwd
-#ifdef OS_UNIX
-    AdbDataProvider *provPasswd =
-      AdbDataProvider::GetProviderByName(_T("PasswdDataProvider"));
-    if ( provPasswd )
-    {
-      m_astrAdb.Add(wxEmptyString);  // no name for this provider
-      m_astrProviders.Add(provPasswd->GetProviderName());
-
-      provPasswd->DecRef();
-    }
-#endif // OS_UNIX
   }
 
   // now, m_astrAdb contains all previously opened ADBs: then copy the ones
@@ -1500,10 +1485,19 @@ void wxAdbEditFrame::RestoreSettings1()
     strProv = m_astrProviders[nAdb];
     // GetProviderByName would return NULL anyhow, but why call it in the
     // first place?
-    if ( wxIsEmpty(strProv) )
+    if ( wxIsEmpty(strProv) ) {
       pProvider = nullptr;
-    else
+    }
+    else {
       pProvider = AdbDataProvider::GetProviderByName(strProv);
+      if ( !pProvider ) {
+        // this can happen for the books created by the providers which were
+        // removed, just forget about them
+        wxLogMessage(_("Address books of type \"%s\" are not supported any "
+                       "longer and won't be opened."), strProv);
+        continue;
+      }
+    }
 
     if ( pProvider ) {
       // we need to be able to open it at least in read only mode, this doesn't
@@ -3174,9 +3168,7 @@ wxAdbTree::wxAdbTree(wxAdbEditFrame *frame, wxWindow *parent, long id)
     "adb_book",
     "adb_address",
     "adb_opened",
-    "adb_closed",
-    "adb_palmos",
-    "adb_bbdb"
+    "adb_closed"
   };
 
   wxImageList *imageList = new wxImageList(16, 16, false, WXSIZEOF(aszImages));
@@ -3857,23 +3849,13 @@ void AdbTreeElement::TreeInsert(wxTreeCtrl& tree)
      break;
 
   case TreeElement_Group:
-  {
-     AdbElement *group = ((AdbTreeNode *)this)->AdbGroup();
-     if(group)
-        image = group->GetIconId();
-     if(image == -1)
-        image = wxAdbTree::Closed;
+     image = wxAdbTree::Closed;
      break;
-  }
+
   case TreeElement_Book:
-  {
-     AdbBook *book = ((AdbTreeBook *)this)->GetBook();
-     if(book)
-        image = book->GetIconId();
-     if(image == -1)
-        image = wxAdbTree::Book;
+     image = wxAdbTree::Book;
      break;
-  }
+
   case TreeElement_Root:
      image = wxAdbTree::Library;
      break;

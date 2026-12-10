@@ -126,7 +126,6 @@ target_sources(mahogany PRIVATE
   adb/ImportText.cpp
   adb/ImportVCard.cpp
   adb/ImportXFMail.cpp
-  adb/ProvDummy.cpp
   adb/ProvFC.cpp
 
   # Modules
@@ -171,10 +170,6 @@ target_sources(mahogany PRIVATE
 if(UNIX)
   target_sources(mahogany PRIVATE
     adb/ImportMailrc.cpp
-    adb/ProvBbdb.cpp
-    adb/ProvLine.cpp
-    adb/ProvPalm.cpp
-    adb/ProvPasswd.cpp
 
     modules/XFMailImport.cpp
   )

@@ -1215,10 +1215,18 @@ void AdbManager::LoadAll()
     else
       strProv.Empty();
 
-    if ( strProv.empty() )
+    if ( strProv.empty() ) {
       pProvider = nullptr;
-    else
+    }
+    else {
       pProvider = AdbDataProvider::GetProviderByName(strProv);
+
+      // the provider used for this book doesn't exist any more, don't try to
+      // open it using another one (the message about this is given by the ADB
+      // editor, which also removes such books from the list)
+      if ( !pProvider )
+        continue;
+    }
 
     // it's getting worse and worse... we're using our knowledge of internal
     // structure of AdbManager here: we know the book will not be deleted

@@ -99,9 +99,6 @@ extern const MPersMsgBox *M_MSGBOX_WARN_RESTART_OPT;
    // define this to allow using MTA (typically only for Unix)
    #define USE_SENDMAIL
 
-   // BBDB support only makes sense for Unix
-   #define USE_BBDB
-
    // do we need the OpenSSL libs?
    #ifdef USE_SSL
       #define USE_OPENSSL
@@ -520,16 +517,7 @@ enum ConfigFields
    ConfigField_NeverSendToAddresses,
    ConfigField_EquivAddressesHelp,
    ConfigField_EquivAddresses,
-#ifdef USE_BBDB
-   ConfigField_Bbdb_HelpText,
-   ConfigField_Bbdb_IgnoreAnonymous,
-   ConfigField_Bbdb_GenerateUnique,
-   ConfigField_Bbdb_AnonymousName,
-   ConfigField_Bbdb_SaveOnExit,
-   ConfigField_AdbLast = ConfigField_Bbdb_SaveOnExit,
-#else // !USE_BBDB
    ConfigField_AdbLast = ConfigField_EquivAddresses,
-#endif // USE_BBDB/!USE_BBDB
 
    // helper programs
    ConfigField_HelpersFirst = ConfigField_AdbLast,
@@ -1789,17 +1777,6 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
                   "avoid sending replies to both addresses at once."),           Field_Message | Field_AppWide, -1 },
    { gettext_noop("E&quivalent addresses"),        Field_List | Field_AppWide, -1 },
 
-#ifdef USE_BBDB
-   { gettext_noop("The following settings configure the support of the Big Brother\n"
-                  "addressbook (BBDB) format. This is supported only for compatibility\n"
-                  "with other software (emacs). The normal addressbook is unaffected by\n"
-                  "these settings."), Field_Message, -1},
-   { gettext_noop("&Ignore entries without names"), Field_Bool, -1 },
-   { gettext_noop("&Generate unique aliases"),      Field_Bool, -1 },
-   { gettext_noop("&Name for nameless entries"),    Field_Text, ConfigField_Bbdb_GenerateUnique },
-   { gettext_noop("&Save on exit"),                 Field_Radio, -1 },
-#endif // USE_BBDB
-
    // helper programs
    { gettext_noop("The specification of the helper programs below can include the special\n"
                   "string \"%s\" to be replaced with the parameter to the command (i.e.\n"
@@ -2323,13 +2300,6 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_NEVER_SEND_TO_ADDRESSES),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_EQUIV_ADDRESSES),
-#ifdef USE_BBDB
-   CONFIG_NONE(),
-   CONFIG_ENTRY(MP_BBDB_IGNOREANONYMOUS),
-   CONFIG_ENTRY(MP_BBDB_GENERATEUNIQUENAMES),
-   CONFIG_ENTRY(MP_BBDB_ANONYMOUS),
-   CONFIG_ENTRY(MP_BBDB_SAVEONEXIT),
-#endif // USE_BBDB
 
    // helper programs
    CONFIG_NONE(),

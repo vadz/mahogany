@@ -265,6 +265,7 @@ target_include_directories(mahogany_sqlite3 SYSTEM PUBLIC ${SQLITE3_DIR})
 # those changing the behaviour visible to the application.
 target_compile_definitions(mahogany_sqlite3 PRIVATE
   SQLITE_DQS=0
+  SQLITE_ENABLE_FTS5
   SQLITE_DEFAULT_MEMSTATUS=0
   SQLITE_LIKE_DOESNT_MATCH_BLOBS
   SQLITE_OMIT_DEPRECATED
