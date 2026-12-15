@@ -61,7 +61,10 @@ the user's Mahogany directory.
 -- One row per address book.
 CREATE TABLE books (
     id              INTEGER PRIMARY KEY,
-    name            TEXT NOT NULL UNIQUE,   -- shown to the user
+    name            TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                                            -- identifies the book, fixed
+    title           TEXT NOT NULL DEFAULT '',   -- shown to the user, the
+                                                -- name is used if empty
     description     TEXT NOT NULL DEFAULT '',
     -- Synchronization state, NULL/0 if the book is not synchronized yet.
     server_folder   TEXT,                   -- Mahogany folder name
@@ -79,6 +82,7 @@ CREATE TABLE entries (
     created         INTEGER,                -- NULL if unknown
     modified        INTEGER,                -- NULL if unknown
     autocollected   INTEGER NOT NULL DEFAULT 0,
+    hidden          INTEGER NOT NULL DEFAULT 0, -- not used for expansion
     -- All the other AdbField values, one column per field, e.g.:
     full_name       TEXT NOT NULL DEFAULT '',
     first_name      TEXT NOT NULL DEFAULT '',
@@ -88,11 +92,14 @@ CREATE TABLE entries (
     -- Synchronization state.
     server_uid      INTEGER,                -- UID of the message with the
                                             -- current version, NULL if none
-    dirty           INTEGER NOT NULL DEFAULT 0, -- changed since last upload
+    dirty           INTEGER NOT NULL DEFAULT 1, -- changed since last upload
     deleted         INTEGER NOT NULL DEFAULT 0, -- tombstone, see below
-    UNIQUE (book_id, uuid),
-    UNIQUE (book_id, path, name)
+    UNIQUE (book_id, uuid)
 );
+
+-- Tombstones don't prevent creating new entries with the same name.
+CREATE UNIQUE INDEX entries_key ON entries (book_id, path, name)
+    WHERE deleted = 0;
 
 -- Additional e-mail addresses, in order.
 CREATE TABLE emails (
@@ -129,6 +136,10 @@ path is called `path` rather than `group`, which is an SQL keyword.
 There is no separate table for groups: they exist only as the paths of the
 entries in them, both locally and on the server. A group without entries
 disappears.
+
+`AdbField_ExpandPriority` is stored as the `hidden` flag, as -1, meaning
+that the entry must not be used for address expansion, is the only value of
+this field which is actually used. Its other values are not preserved.
 
 The schema version is stored in `PRAGMA user_version` to allow upgrading it
 later.

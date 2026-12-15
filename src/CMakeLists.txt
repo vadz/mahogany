@@ -118,6 +118,7 @@ target_sources(mahogany PRIVATE
   adb/AdbManager.cpp
   adb/AdbModule.cpp
   adb/AdbProvider.cpp
+  adb/AdbSQLiteStore.cpp
   adb/AdbVCard.cpp
   adb/Collect.cpp
   adb/ExportText.cpp
