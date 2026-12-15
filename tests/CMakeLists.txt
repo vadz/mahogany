@@ -6,9 +6,13 @@
 
 add_executable(mtests
   main.cpp
+  AdbVCardTest.cpp
   CClientStubs.cpp
   MimeDecodeTest.cpp
+  VCardTest.cpp
 
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbVCard.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/VCard.cpp
   ${CMAKE_SOURCE_DIR}/src/classes/MObject.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/MimeDecode.cpp
 )

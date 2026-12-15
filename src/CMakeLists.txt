@@ -118,6 +118,7 @@ target_sources(mahogany PRIVATE
   adb/AdbManager.cpp
   adb/AdbModule.cpp
   adb/AdbProvider.cpp
+  adb/AdbVCard.cpp
   adb/Collect.cpp
   adb/ExportText.cpp
   adb/ExportVCard.cpp
@@ -127,6 +128,7 @@ target_sources(mahogany PRIVATE
   adb/ImportVCard.cpp
   adb/ImportXFMail.cpp
   adb/ProvFC.cpp
+  adb/VCard.cpp
 
   # Modules
   modules/BareBonesEditor.cpp

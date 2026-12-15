@@ -538,8 +538,10 @@
     <ClCompile Include="src\adb\AdbManager.cpp" />
     <ClCompile Include="src\adb\AdbModule.cpp" />
     <ClCompile Include="src\adb\AdbProvider.cpp" />
+    <ClCompile Include="src\adb\AdbVCard.cpp" />
     <ClCompile Include="src\adb\Collect.cpp" />
     <ClCompile Include="src\adb\ProvFC.cpp" />
+    <ClCompile Include="src\adb\VCard.cpp" />
     <ClCompile Include="src\adb\ExportText.cpp" />
     <ClCompile Include="src\adb\ExportVCard.cpp" />
     <ClCompile Include="src\adb\ImportEudora.cpp" />

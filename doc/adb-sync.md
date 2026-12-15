@@ -1,0 +1,457 @@
+# Synchronized address books
+
+This note describes the planned replacement of the `.adb` files with a local
+SQLite database synchronized with an IMAP server, so that the same address
+books can be used on several machines.
+
+
+## Goals and non-goals
+
+Goals:
+
+- Use the same address books on several machines, with changes done on any of
+  them, including autocollected addresses, propagated to the others.
+- Work offline: the local copy is complete and usable without the server.
+- Use only IMAP for synchronization, as it is the only server that Mahogany
+  users are guaranteed to have.
+- Keep the data readable and usable by other programs.
+- Remember the folders in which the addresses were collected, so that the
+  addresses from the current folder, then from its parents, can be proposed
+  first when completing addresses (implementing this ordering is not part of
+  the initial work, but the data needed for it is).
+
+Non-goals:
+
+- Sharing address books between different users. Using a separate IMAP folder
+  for each book makes this possible later, using IMAP ACLs, but conflict
+  handling described below is only suitable for a single user.
+- Field-level merging of concurrent changes to the same entry.
+- Synchronization with CardDAV or other address book servers.
+
+
+## Overview
+
+There are three parts:
+
+1. **Local store**: a new ADB provider (`ProvSQLite.cpp`) implementing
+   `AdbBook`, `AdbEntryGroup` and `AdbEntry` on top of a SQLite database. The
+   rest of Mahogany (the ADB editor, address expansion, autocollect) uses it
+   through these interfaces, as it uses the `.adb` files now.
+
+2. **Synchronization**: a component which exchanges changes between the local
+   store and one IMAP folder per address book. Each entry is stored on the
+   server as a separate message containing a vCard 4.0 object.
+
+3. **Import**: a one-time conversion of the existing `.adb` files to the local
+   store, available as "Tools|Upload address books...".
+
+SQLite is built from the amalgamated sources in the `lib/sqlite3` submodule,
+with its symbols hidden, so that it doesn't conflict with the system SQLite
+used by other libraries in the same process (e.g. WebKit).
+
+
+## Local store
+
+All address books are stored in a single database file, `addressbook.db`, in
+the user's Mahogany directory.
+
+### Schema
+
+```sql
+-- One row per address book.
+CREATE TABLE books (
+    id              INTEGER PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE,   -- shown to the user
+    description     TEXT NOT NULL DEFAULT '',
+    -- Synchronization state, NULL/0 if the book is not synchronized yet.
+    server_folder   TEXT,                   -- Mahogany folder name
+    uid_validity    INTEGER NOT NULL DEFAULT 0,
+    last_uid        INTEGER NOT NULL DEFAULT 0  -- highest UID already seen
+);
+
+CREATE TABLE entries (
+    id              INTEGER PRIMARY KEY,
+    book_id         INTEGER NOT NULL REFERENCES books ON DELETE CASCADE,
+    uuid            TEXT NOT NULL,          -- AdbEntryMetadata::id (UUIDv7)
+    path            TEXT NOT NULL,          -- containing group, "A/B/C",
+                                            -- "" for the book root
+    name            TEXT NOT NULL,          -- AdbField_NickName, the key
+    created         INTEGER,                -- NULL if unknown
+    modified        INTEGER,                -- NULL if unknown
+    autocollected   INTEGER NOT NULL DEFAULT 0,
+    -- All the other AdbField values, one column per field, e.g.:
+    full_name       TEXT NOT NULL DEFAULT '',
+    first_name      TEXT NOT NULL DEFAULT '',
+    family_name     TEXT NOT NULL DEFAULT '',
+    email           TEXT NOT NULL DEFAULT '',   -- primary e-mail
+    -- ... (one column per remaining AdbField) ...
+    -- Synchronization state.
+    server_uid      INTEGER,                -- UID of the message with the
+                                            -- current version, NULL if none
+    dirty           INTEGER NOT NULL DEFAULT 0, -- changed since last upload
+    deleted         INTEGER NOT NULL DEFAULT 0, -- tombstone, see below
+    UNIQUE (book_id, uuid),
+    UNIQUE (book_id, path, name)
+);
+
+-- Additional e-mail addresses, in order.
+CREATE TABLE emails (
+    entry_id        INTEGER NOT NULL REFERENCES entries ON DELETE CASCADE,
+    position        INTEGER NOT NULL,
+    email           TEXT NOT NULL,
+    PRIMARY KEY (entry_id, position)
+);
+
+-- Folders in which the entry address was collected.
+CREATE TABLE entry_folders (
+    entry_id        INTEGER NOT NULL REFERENCES entries ON DELETE CASCADE,
+    folder          TEXT NOT NULL,          -- Mahogany folder name
+    PRIMARY KEY (entry_id, folder)
+);
+
+-- Full text index of the names, see "Lookup" below.
+CREATE VIRTUAL TABLE entries_names USING fts5 (
+    name, full_name, first_name, family_name,
+    content = 'entries', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE INDEX entries_name ON entries (name COLLATE NOCASE);
+CREATE INDEX entries_email ON entries (email COLLATE NOCASE);
+CREATE INDEX emails_email ON emails (email COLLATE NOCASE);
+CREATE INDEX folders_folder ON entry_folders (folder);
+```
+
+The entry UUID is called `uuid` and not `uid` to avoid confusing it with the
+IMAP message UIDs, stored in `server_uid`. The column containing the group
+path is called `path` rather than `group`, which is an SQL keyword.
+
+There is no separate table for groups: they exist only as the paths of the
+entries in them, both locally and on the server. A group without entries
+disappears.
+
+The schema version is stored in `PRAGMA user_version` to allow upgrading it
+later.
+
+Using one column per field, rather than storing the vCard text, keeps the
+provider simple, as `AdbEntry` is field-based, and allows indexing the fields
+used for lookup. The vCard is generated only when uploading the entry.
+
+### Lookup
+
+Address expansion becomes SQL queries over `entries` and `emails`, replacing
+the in-memory index used for the `.adb` files:
+
+- E-mail addresses and nicknames are matched by prefix, using the normal
+  indices above.
+- Names are matched by the prefix of any word in them, using the FTS5 index
+  (e.g. `entries_names MATCH '"doe"*'`). This allows expanding both "John"
+  and "Doe" to "John Doe", even for the autocollected entries which only
+  have the full name and not the first and family names. Unlike the current
+  code, which matches the beginning of the entire field only, this finds
+  entries by any part of their name, and ignores accents, so that "Zelie"
+  also finds "Zélie". The FTS index is updated by triggers on `entries`.
+- Substring searches (`MP_ADB_SUBSTRINGEXPANSION`) can't use the indices and
+  scan the table, which takes a few milliseconds for 10000 entries.
+
+FTS5 must be enabled when compiling SQLite (`SQLITE_ENABLE_FTS5`).
+
+### Metadata
+
+`AdbEntryMetadata` maps directly to the `uuid`, `created`, `modified` and
+`autocollected` columns:
+
+- New entries get a new UUIDv7 as their `uuid`, and `created` and `modified`
+  set to the current time.
+- `modified` is updated whenever any field changes, unless `SetMetadata()` was
+  called (this is used by the import and synchronization code to preserve the
+  original times).
+- Autocollect sets `autocollected` instead of adding a comment to the entry.
+
+### Deletions
+
+Deleting an entry which was already uploaded (i.e. has a non-NULL
+`server_uid`) doesn't remove its row, but sets `deleted` to 1 and clears all
+its other data. The row is removed after the deletion is propagated to the
+server. Entries with `deleted` set are invisible through the `AdbEntryGroup`
+interface.
+
+Deleting an entry which was never uploaded removes its row immediately.
+
+
+## Server format
+
+Each address book corresponds to an IMAP folder. As for the configuration
+synchronization, which uses `MP_SYNC_FOLDER`, the server location is
+configured by a new option, `MP_ADB_SYNC_FOLDER`, containing the name of a
+folder in Mahogany folder tree. The folders for the books are created as its
+subfolders, named after the books, e.g. `Contacts/Personal`, and are opened
+using `MailFolder::OpenFolder()`, which reuses the existing server settings,
+login and TLS handling.
+
+Each entry is stored as a message:
+
+```
+From: Mahogany <mahogany@localhost>
+Subject: Jean-Luc Picard
+Date: Tue, 09 Dec 2026 20:27:26 +0100
+Message-ID: <01a25cdc-29d1-70ef-95fd-2dd52580ffdb.1796854262@mahogany>
+X-Mahogany-Entry: 01a25cdc-29d1-70ef-95fd-2dd52580ffdb
+X-Mahogany-Rev: 20261209T192726Z
+MIME-Version: 1.0
+Content-Type: text/vcard; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:01a25cdc-29d1-70ef-95fd-2dd52580ffdb
+...
+END:VCARD
+```
+
+The `Subject` makes the folder readable in any mail client. The
+`X-Mahogany-Entry` and `X-Mahogany-Rev` headers duplicate the vCard `UID` and
+`REV` properties, so that synchronization can decide what to do with a
+message by fetching just its headers. Quoted-printable encoding keeps the
+message 7-bit while leaving it mostly readable.
+
+### vCard mapping
+
+The vCard 4.0 (RFC 6350) reader and writer are implemented in Mahogany itself:
+the existing versit-based code only supports vCard 2.1, and the existing
+third-party C++ libraries are either part of large frameworks or not
+reliable enough. Only the text format is needed: content lines, folding at
+75 octets, escaping of `\`, `,`, `;` and newlines, parameters (including
+quoted values) and structured values.
+
+| AdbField / metadata  | vCard property                                    |
+|----------------------|---------------------------------------------------|
+| NickName (key)       | `NICKNAME`                                        |
+| FullName             | `FN`                                              |
+| FamilyName, FirstName, Prefix | `N` (components 1, 2 and 4)              |
+| Title                | `TITLE`                                           |
+| Organization         | `ORG`                                             |
+| Birthday             | `BDAY`                                            |
+| Comments             | `NOTE`                                            |
+| EMail                | `EMAIL;PREF=1`                                    |
+| OtherEMails          | `EMAIL`, one per address, in order                |
+| HomePage             | `URL`                                             |
+| ICQ                  | `IMPP:icq:...`                                    |
+| PrefersHTML          | `X-MAHOGANY-PREFERS-HTML`                         |
+| ExpandPriority       | `X-MAHOGANY-EXPAND-PRIORITY`                      |
+| H_* address fields   | `ADR;TYPE=home`                                   |
+| H_Phone, H_Fax       | `TEL;TYPE=home,voice`, `TEL;TYPE=home,fax`        |
+| O_* address fields   | `ADR;TYPE=work`                                   |
+| O_Phone, O_Fax       | `TEL;TYPE=work,voice`, `TEL;TYPE=work,fax`        |
+| group path           | `X-MAHOGANY-GROUP`                                |
+| id                   | `UID:urn:uuid:...`                                |
+| created              | `CREATED` (RFC 9554)                              |
+| modified             | `REV`                                             |
+| autocollected        | `X-MAHOGANY-AUTOCOLLECTED:1`                      |
+| collected in folders | `X-MAHOGANY-FOLDER`, one per folder               |
+
+The `ADR` components defined by RFC 6350 are: PO box, extended address,
+street, locality, region, postal code and country. The `.adb` fields map to
+them as `POBox`, (unused), `StreetNo` and `Street` joined by a space, `City`,
+`Locality`, `Postcode` and `Country`: "Locality" is used for the state or
+region by the existing vCard export and text import code. RFC 9554 adds
+separate street number and street name components to `ADR`, which are also
+written, so that these fields can be read back exactly; as recommended by
+this RFC, the combined street component is still written for compatibility,
+but ignored when reading if the new components are present.
+
+A few more details:
+
+- `FN` is required by RFC 6350, so it is always written, even if it is empty.
+- `BDAY` is written with `VALUE=text` unless it is in one of the vCard date
+  formats, as the default value type of this property is a date.
+- When reading, the primary e-mail address is the one with the smallest
+  `PREF` value (or `TYPE=pref` in vCard 3.0), or the first one if none has
+  it.
+- As the nick name is the entry key, it must be always set: if a card
+  doesn't have `NICKNAME`, the full name or, if there is none, the primary
+  e-mail address is used instead.
+
+When reading cards written by other programs, unknown properties are
+ignored and missing ones are left empty. Cards written by Mahogany must be
+read back without any loss.
+
+The generic vCard reader and writer are in `adb/VCard.h` and the mapping
+between them and the entry data in `adb/AdbVCard.h`.
+
+
+## Synchronization
+
+Synchronization of a book consists of a pull, followed by a push, followed by
+another pull. It runs at startup, after local changes (with a delay, to group
+several changes together), periodically, and before exiting. It uses the
+existing `MailFolder` API.
+
+When synchronization completes, it logs a message with the number of entries
+uploaded to and downloaded from the server, and deleted locally or on the
+server, if any of them is non-zero.
+
+Unusual situations described below don't prevent synchronization from
+continuing, but are logged, so that it's possible to understand what happened
+later. Like the summary message, they are logged as normal messages, shown in
+the log window and the info bar, and not as errors.
+
+### Pull
+
+1. Open the folder. If its `UIDVALIDITY` differs from the stored
+   `uid_validity`, forget all `server_uid` values and `last_uid`: this is
+   handled like the first synchronization, and the entries are matched by
+   their `X-Mahogany-Entry` header.
+
+2. Fetch the `X-Mahogany-Entry` and `X-Mahogany-Rev` headers of all messages
+   with UIDs greater than `last_uid`. For each message:
+
+   - If there is no local entry with this ID, fetch the message and add the
+     entry.
+   - If the local entry has the same `REV` and isn't dirty, this is the
+     message we uploaded ourselves (see "Push" below): just record its UID in
+     `server_uid`.
+   - If the message `REV` is newer than the local one, fetch the message and
+     replace the local entry, clearing `dirty`. If the local entry was dirty,
+     i.e. its local changes are lost, log it.
+   - Otherwise the local version wins: keep it and its `dirty` flag. If the
+     local entry is dirty, log that the server version was ignored. If it is
+     not dirty (e.g. the message is an older duplicate), mark the message as
+     deleted.
+
+   If several messages have the same entry ID, the one with the newest `REV`
+   is used and the others are marked as deleted. If the `REV` values are the
+   same, the message with the highest UID is used. All clients apply the
+   same rule, so they agree on the result. This is logged too, unless it is
+   the expected situation of a message we uploaded during the previous push
+   whose old version couldn't be deleted.
+
+3. Get the list of all UIDs in the folder (`UID SEARCH ALL`, or `VANISHED`
+   with QRESYNC if the server supports it). Local entries which are not dirty
+   and whose `server_uid` is no longer present were deleted on another
+   machine: delete them locally.
+
+4. Expunge the messages marked as deleted and update `last_uid`.
+
+The deletion check in step 3 must be done after step 2, as an entry
+updated on another machine has a new message with a new UID, while the
+message with its old UID was deleted.
+
+### Push
+
+1. For each dirty entry, append a new message with its current contents to
+   the folder. Its UID is not needed: the following pull finds this message
+   and records its UID, as described above. This avoids depending on the
+   UIDPLUS extension, which `MailFolder::AppendMessage()` doesn't support.
+   Then mark the message with the previous `server_uid`, if any, as deleted.
+
+2. For each tombstone, mark its message as deleted and remove the row.
+
+3. Expunge the messages marked as deleted.
+
+If the program crashes between appending the new message and deleting the
+old one, the folder contains two messages for the same entry. This is fixed
+by the next pull, which keeps only the newest one.
+
+### Conflicts
+
+The only conflict resolution is "the newest change wins", for the whole
+entry, based on the `REV` values, which come from the clocks of the
+machines making the changes. This is enough for one person using several
+machines, but changes done to the same entry on two machines between two
+synchronizations lose the older one.
+
+### Groups and books
+
+Groups are not synchronized on their own: an entry carries its group path,
+and groups appear as soon as there are entries in them.
+
+Each book is synchronized with its own folder. Books are created on the
+server when they are synchronized for the first time, and folders found on
+the server under the configured parent are offered to be added as local
+books.
+
+
+## Autocollect and folder affinity
+
+Autocollect currently creates groups named after the folder in which the
+address was collected. With the new store, it puts all entries in the book
+root and records the folder in `entry_folders` instead. When an address which
+is already known is seen again in a different folder, the folder is added to
+the existing entry. Adding a folder modifies the entry, so it is uploaded
+again: this happens only the first time an address is seen in each folder.
+
+This allows ordering completions by proximity of the folder in which they were
+collected to the current one: the current folder first, then its parent, and
+so on, then all the rest. This ordering is not implemented as part of this
+work.
+
+
+## Import
+
+"Tools|Upload address books..." imports all `.adb` books into the local store
+and synchronizes them. The menu item is added to the Tools menu using
+`wxMainFrame::AddModulesMenu()`, as the modules do. Mahogany also offers
+to run it once, at startup, if the local store is empty and `.adb` files
+exist.
+
+For each entry:
+
+- All fields are copied as they are stored, using `GetFieldInternal()`.
+- If the comment consists only of "This entry was automatically added on
+  ...", the comment is removed, `autocollected` is set and `created` is set
+  to the date in it. The comment is matched both in English and in the
+  current language, as it was translated when it was written; the date
+  format is fixed (`%d/%b/%Y %H:%M:%S`) but the month names may be
+  translated too.
+- For the autocollect book (`MP_AUTOCOLLECT_ADB`), the group path is the
+  folder in which the address was collected: it is added to `entry_folders`
+  and the entry is put in the book root.
+- An entry whose full name contains `/` was stored by the old code in a
+  subgroup named after the part of the name before the slash. If the group
+  path ends with the components of the full name before the last slash, they
+  are removed from it.
+- For the autocollect book, the addresses which match `MP_AUTOCOLLECT_IGNORE`
+  (`*noreply*@*` by default) or look automatically generated, if
+  `MP_AUTOCOLLECT_IGNORE_GENERATED` is on, are removed from the entry, as they
+  would not have been collected with the current options. If no addresses
+  remain, the entry is skipped. The number of removed addresses and skipped
+  entries is logged at the end of the import.
+- If an entry with the same primary e-mail address already exists in the
+  target book, the entry is merged into it: empty fields are filled, other
+  e-mail addresses and folders are added, and the earliest `created` is
+  kept. This makes running the import on several machines safe: entries
+  already uploaded from another machine are not duplicated.
+
+The `.adb` files are not modified, and the options referring to them, e.g.
+`MP_AUTOCOLLECT_ADB`, are changed to refer to the new books only after the
+import succeeds.
+
+Uploading the existing books creates a message per entry. Appending each one
+separately takes a server round trip each, so the initial upload should use
+`MULTIAPPEND` if the server supports it.
+
+
+## Tests
+
+Mahogany doesn't have unit tests yet. A test program using Catch2, added as a
+submodule in `lib/catch2`, is built only if the new `BUILD_TESTS` CMake option
+is on. It is used for the vCard code and the SQLite provider, which can be
+tested without the GUI, using a temporary database.
+
+
+## Implementation steps
+
+Each step is usable and testable on its own:
+
+0. Remove the ADB providers other than the native one: BBDB, PalmOS (and the
+   PalmOS module, which uses it), passwd, line-based and dummy. Nobody uses
+   them and this reduces the amount of code to update when changing the ADB
+   interfaces.
+1. vCard 4.0 reader and writer, with tests covering escaping, folding and
+   round-tripping all fields.
+2. SQLite provider, usable locally, without synchronization, with tests.
+3. Import from `.adb` files into the local store, still without
+   synchronization, and switching autocollect and expansion to the new books.
+4. Synchronization.
+5. Ordering completions by folder affinity.

@@ -405,6 +405,12 @@
     <ClCompile Include="src\adb\Collect.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\AdbVCard.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\VCard.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\ProvFC.cpp">
       <Filter>Source Files\adb\providers</Filter>
     </ClCompile>
