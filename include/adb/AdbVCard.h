@@ -11,36 +11,8 @@
 #ifndef M_ADB_ADBVCARD_H_
 #define M_ADB_ADBVCARD_H_
 
-#include "adb/AdbEntry.h"
+#include "adb/AdbEntryData.h"
 #include "adb/VCard.h"
-
-/**
-   All the data of an ADB entry.
-
-   This includes both its fields and the data which is not accessible via
-   AdbEntry API because it depends on the entry location (its group) or the
-   provider (the folders in which its address was collected).
- */
-struct AdbEntryData
-{
-   /// Values of all fields, indexed by AdbField, except AdbField_OtherEMails
-   /// which is not used, see emails.
-   String fields[AdbField_Max];
-
-   /// Additional e-mail addresses, i.e. all except the primary one.
-   std::vector<String> emails;
-
-   /// Entry metadata.
-   AdbEntryMetadata meta;
-
-   /// Path of the group containing the entry, empty for the book root.
-   String path;
-
-   /// Folders in which the address of this entry was collected.
-   std::vector<String> folders;
-
-   bool operator==(const AdbEntryData&) const = default;
-};
 
 /**
    Convert the entry data to a vCard.
