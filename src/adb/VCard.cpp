@@ -194,20 +194,179 @@ String EncodeParamValue(const String& value)
    return out;
 }
 
-// Convert a single line from UTF-8, falling back to Latin-1 for invalid input.
-String DecodeLine(const std::string& line)
+// Convert bytes from UTF-8, falling back to Latin-1 for invalid input.
+String DecodeText(const std::string& text)
 {
-   String s = String::FromUTF8(line.data(), line.size());
-   if ( s.empty() && !line.empty() )
-      s = String(line.data(), wxConvISO8859_1, line.size());
+   String s = String::FromUTF8(text.data(), text.size());
+   if ( s.empty() && !text.empty() )
+      s = String(text.data(), wxConvISO8859_1, text.size());
 
    return s;
+}
+
+// Return true if this (raw) content line uses quoted-printable encoding.
+//
+// This is used before parsing the line, so just check if the part before
+// the value contains QUOTED-PRINTABLE, which is used either as the value of
+// ENCODING parameter or, in vCard 2.1, as a parameter on its own.
+bool IsQuotedPrintableLine(const std::string& line)
+{
+   const size_t posColon = line.find(':');
+   if ( posColon == std::string::npos )
+      return false;
+
+   std::string params(line, 0, posColon);
+   for ( auto& ch : params )
+   {
+      if ( ch >= 'a' && ch <= 'z' )
+         ch -= 'a' - 'A';
+   }
+
+   return params.find("QUOTED-PRINTABLE") != std::string::npos;
+}
+
+// Decode quoted-printable text, soft line breaks must have been already
+// removed from it.
+std::string DecodeQuotedPrintable(const std::string& text)
+{
+   const auto hexValue = [](char ch)
+   {
+      if ( ch >= '0' && ch <= '9' )
+         return ch - '0';
+      if ( ch >= 'A' && ch <= 'F' )
+         return ch - 'A' + 10;
+      if ( ch >= 'a' && ch <= 'f' )
+         return ch - 'a' + 10;
+
+      return -1;
+   };
+
+   std::string out;
+   out.reserve(text.size());
+
+   for ( size_t n = 0; n < text.size(); n++ )
+   {
+      if ( text[n] == '=' && n + 2 < text.size() )
+      {
+         const int hi = hexValue(text[n + 1]),
+                   lo = hexValue(text[n + 2]);
+         if ( hi != -1 && lo != -1 )
+         {
+            out += static_cast<char>(hi * 16 + lo);
+            n += 2;
+            continue;
+         }
+      }
+
+      // Invalid sequences are taken literally.
+      out += text[n];
+   }
+
+   return out;
+}
+
+// Remove the given value of the parameter with the given name, and the
+// parameter itself if it has no values left; return true if it was found.
+bool RemoveParamValue(Property& prop, const char* name, const char* value)
+{
+   for ( auto it = prop.params.begin(); it != prop.params.end(); ++it )
+   {
+      if ( it->name != name )
+         continue;
+
+      auto& values = it->values;
+      for ( auto itv = values.begin(); itv != values.end(); ++itv )
+      {
+         if ( itv->IsSameAs(value, false) )
+         {
+            values.erase(itv);
+            if ( values.empty() )
+               prop.params.erase(it);
+
+            return true;
+         }
+      }
+   }
+
+   return false;
+}
+
+// Decode the raw value bytes of the property, using its ENCODING and CHARSET
+// parameters, if any, and remove these parameters as they don't apply to the
+// decoded value.
+String DecodeValue(Property& prop, const std::string& raw)
+{
+   // Encoding is normally given as ENCODING parameter, but can also be
+   // specified on its own in vCard 2.1, in which case we have it as TYPE.
+   if ( !RemoveParamValue(prop, "ENCODING", "QUOTED-PRINTABLE") &&
+        !RemoveParamValue(prop, "TYPE", "QUOTED-PRINTABLE") )
+   {
+      // There is nothing special to do for the other encodings: 8BIT just
+      // means the default, and BASE64 is only used for binary values which
+      // we don't decode.
+      return DecodeText(raw);
+   }
+
+   const std::string bytes = DecodeQuotedPrintable(raw);
+
+   String text;
+
+   const auto charsets = prop.GetParamValues("CHARSET");
+   if ( !charsets.empty() )
+   {
+      wxCSConv conv(charsets[0]);
+      if ( conv.IsOk() )
+         text = String(bytes.data(), conv, bytes.size());
+
+      for ( auto it = prop.params.begin(); it != prop.params.end(); ++it )
+      {
+         if ( it->name == "CHARSET" )
+         {
+            prop.params.erase(it);
+            break;
+         }
+      }
+   }
+
+   if ( text.empty() )
+      text = DecodeText(bytes);
+
+   // Quoted-printable values contain literal line breaks, which must be
+   // escaped as our value is in vCard 4.0 escaped form. Other special
+   // characters were not escaped in vCard 2.1, except for semicolons in
+   // structured values, which are escaped in the same way now, so leave
+   // them alone.
+   String value;
+   value.reserve(text.length());
+
+   const size_t len = text.length();
+   for ( size_t n = 0; n < len; n++ )
+   {
+      const wxUniChar ch = text[n];
+      if ( ch == '\r' )
+      {
+         if ( n + 1 < len && text[n + 1] == '\n' )
+            n++;
+
+         value += "\\n";
+      }
+      else if ( ch == '\n' )
+      {
+         value += "\\n";
+      }
+      else
+      {
+         value += ch;
+      }
+   }
+
+   return value;
 }
 
 // Parse a single (already unfolded) content line.
 //
 // Returns false and fills the error string if the line is invalid.
-bool ParseLine(const String& line, Property& prop, String& error)
+bool ParseLine(const std::string& line, Property& prop, String& error)
 {
    const size_t len = line.length();
 
@@ -221,7 +380,7 @@ bool ParseLine(const String& line, Property& prop, String& error)
       return false;
    }
 
-   String name = line.substr(0, n);
+   String name = DecodeText(line.substr(0, n));
    const size_t posDot = name.rfind('.');
    if ( posDot != String::npos )
    {
@@ -251,7 +410,7 @@ bool ParseLine(const String& line, Property& prop, String& error)
          return false;
       }
 
-      const String paramName = line.substr(start, n - start);
+      const String paramName = DecodeText(line.substr(start, n - start));
       if ( paramName.empty() )
       {
          error = "empty parameter name";
@@ -276,7 +435,7 @@ bool ParseLine(const String& line, Property& prop, String& error)
             if ( n < len && line[n] == '"' )
             {
                const size_t posClose = line.find('"', n + 1);
-               if ( posClose == String::npos )
+               if ( posClose == std::string::npos )
                {
                   error = "unterminated quoted parameter value";
                   return false;
@@ -284,7 +443,10 @@ bool ParseLine(const String& line, Property& prop, String& error)
 
                param.values.push_back
                          (
-                           DecodeParamValue(line.substr(n + 1, posClose - n - 1))
+                           DecodeParamValue
+                           (
+                              DecodeText(line.substr(n + 1, posClose - n - 1))
+                           )
                          );
                n = posClose + 1;
             }
@@ -297,7 +459,10 @@ bool ParseLine(const String& line, Property& prop, String& error)
 
                param.values.push_back
                          (
-                           DecodeParamValue(line.substr(start, n - start))
+                           DecodeParamValue
+                           (
+                              DecodeText(line.substr(start, n - start))
+                           )
                          );
             }
 
@@ -327,7 +492,7 @@ bool ParseLine(const String& line, Property& prop, String& error)
    }
 
    // We must be at the colon separating the value now.
-   prop.value = line.substr(n + 1);
+   prop.value = DecodeValue(prop, line.substr(n + 1));
 
    return true;
 }
@@ -540,6 +705,7 @@ std::vector<Card> Parse(const std::string& text, wxArrayString* errors)
    std::vector<Line> lines;
 
    size_t lineno = 0;
+   bool continuesQP = false;
    for ( size_t pos = 0; pos < text.size(); )
    {
       lineno++;
@@ -562,10 +728,21 @@ std::vector<Card> Parse(const std::string& text, wxArrayString* errors)
 
       const char* const start = text.data() + pos;
       const size_t len = posEnd - pos;
-      if ( len > 0 && (*start == ' ' || *start == '\t') && !lines.empty() )
+      if ( continuesQP )
+         lines.back().text.append(start, len);
+      else if ( len > 0 && (*start == ' ' || *start == '\t') && !lines.empty() )
          lines.back().text.append(start + 1, len - 1);
       else
          lines.push_back(Line{std::string(start, len), lineno});
+
+      // Quoted-printable values use "=" at the end of line as soft line
+      // break, meaning that the next line continues this one, even if it
+      // doesn't start with a space.
+      std::string& last = lines.back().text;
+      continuesQP = !last.empty() && last.back() == '=' &&
+                        IsQuotedPrintableLine(last);
+      if ( continuesQP )
+         last.pop_back();
 
       pos = posNext;
    }
@@ -587,7 +764,7 @@ std::vector<Card> Parse(const std::string& text, wxArrayString* errors)
 
       Property prop;
       String error;
-      if ( !ParseLine(DecodeLine(line.text), prop, error) )
+      if ( !ParseLine(line.text, prop, error) )
       {
          reportError(line.lineno, error);
          continue;

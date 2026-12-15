@@ -308,6 +308,49 @@ TEST_CASE("vCard::Parse", "[vcard]")
       CHECK( card.properties[0].GetText() == String::FromUTF8("Z\xc3\xa9lie") );
    }
 
+   SECTION("QuotedPrintable")
+   {
+      // This is how Outlook writes non-ASCII values.
+      const auto card = ParseSingle
+      (
+         "BEGIN:VCARD\r\n"
+         "VERSION:2.1\r\n"
+         "N;CHARSET=Windows-1252;ENCODING=QUOTED-PRINTABLE:M=FCller;J=FCrgen\r\n"
+         "NOTE;ENCODING=QUOTED-PRINTABLE:First line=0D=0ASecond line, which is=\r\n"
+         " long=3D=\r\n"
+         "split\r\n"
+         "ADR;WORK;QUOTED-PRINTABLE;CHARSET=UTF-8:;;Stra=C3=9Fe 1;Berlin\r\n"
+         "FN;ENCODING=QUOTED-PRINTABLE:Invalid=ZZ=3\r\n"
+         "END:VCARD\r\n"
+      );
+
+      REQUIRE( card.properties.size() == 4 );
+
+      const auto& n = card.properties[0];
+      CHECK( n.params.empty() );
+      CHECK( n.GetComponents() ==
+               std::vector<String>{String::FromUTF8("M\xc3\xbcller"),
+                                   String::FromUTF8("J\xc3\xbcrgen")} );
+
+      // The space at the beginning of the line after the soft line break is
+      // part of the value.
+      const auto& note = card.properties[1];
+      CHECK( note.params.empty() );
+      CHECK( note.GetText() ==
+               "First line\nSecond line, which is long=split" );
+
+      const auto& adr = card.properties[2];
+      REQUIRE( adr.params.size() == 1 );
+      CHECK( adr.params[0].name == "TYPE" );
+      CHECK( adr.params[0].values == std::vector<String>{"WORK"} );
+      CHECK( adr.GetComponents() ==
+               std::vector<String>{"", "", String::FromUTF8("Stra\xc3\x9f" "e 1"),
+                                   "Berlin"} );
+
+      // Invalid and incomplete escapes are taken literally.
+      CHECK( card.properties[3].GetText() == "Invalid=ZZ=3" );
+   }
+
    SECTION("Errors")
    {
       wxArrayString errors;

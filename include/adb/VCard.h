@@ -27,7 +27,10 @@ class wxArrayString;
 
    Cards in older formats (2.1, 3.0) can be read too, but are not converted
    in any way, so only the properties which didn't change since then can be
-   used with them.
+   used with them. The only exception is that quoted-printable values,
+   possibly using a non-UTF-8 charset, which are common in vCard 2.1, are
+   decoded when reading them, and ENCODING and CHARSET parameters are
+   removed.
  */
 namespace vCard
 {
