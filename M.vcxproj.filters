@@ -68,9 +68,6 @@
     <Filter Include="Source Files\modules\spam">
       <UniqueIdentifier>{eadae50a-75bd-4c3e-8f70-ef7543342ab2}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\vcard">
-      <UniqueIdentifier>{215d33b2-cc05-4137-9630-8dbeabec65ab}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Header Files">
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hpp;hxx;hm;inl;inc;xsd</Extensions>
@@ -569,12 +566,6 @@
     </ClCompile>
     <ClCompile Include="src\modules\spam\ServerSideFilter.cpp">
       <Filter>Source Files\modules\spam</Filter>
-    </ClCompile>
-    <ClCompile Include="src\wx\common\vcard.cpp">
-      <Filter>Source Files\vcard</Filter>
-    </ClCompile>
-    <ClCompile Include="src\wx\generic\vcarddlg.cpp">
-      <Filter>Source Files\vcard</Filter>
     </ClCompile>
     <ClCompile Include="src\gui\wxMLog.cpp">
       <Filter>Source Files\gui</Filter>

@@ -1156,7 +1156,7 @@ dnl	c-client
 CPPFLAGS="$CPPFLAGS -I$BUILDDIR/lib/imap/c-client"
 LIBS="$BUILDDIR/lib/imap/c-client/c-client.a $LIBS"
 dnl	compface
-CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/compface -I$SOURCEDIR/src/wx/vcard"
+CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/compface"
 LIBS="$BUILDDIR/lib/compface/libcompface.a $LIBS"
 dnl	SQLite, built from the amalgamated sources in lib/Makefile
 if test ! -f "$SOURCEDIR/lib/sqlite3/sqlite3.c"; then

@@ -246,7 +246,7 @@ message 7-bit while leaving it mostly readable.
 ### vCard mapping
 
 The vCard 4.0 (RFC 6350) reader and writer are implemented in Mahogany itself:
-the existing versit-based code only supports vCard 2.1, and the existing
+the versit library used before only supported vCard 2.1, and the existing
 third-party C++ libraries are either part of large frameworks or not
 reliable enough. Only the text format is needed: content lines, folding at
 75 octets, escaping of `\`, `,`, `;` and newlines, parameters (including

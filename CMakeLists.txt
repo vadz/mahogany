@@ -281,7 +281,6 @@ endif()
 if(USE_DSPAM)
   add_subdirectory(lib/dspam)
 endif()
-add_subdirectory(src/wx/vcard)
 
 # Add main application directory.
 add_subdirectory(src)

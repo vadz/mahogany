@@ -164,9 +164,7 @@ target_sources(mahogany PRIVATE
   util/upgrade.cpp
 
   # wxWidgets extensions
-  wx/common/vcard.cpp
   wx/generic/persctrl.cpp
-  wx/generic/vcarddlg.cpp
 )
 
 # Some files are only compiled under Unix because they're useless under
@@ -419,9 +417,7 @@ if(MSVC)
 
   # Except for some files that don't include Mpch.h
   set_source_files_properties(
-    wx/common/vcard.cpp
     wx/generic/persctrl.cpp
-    wx/generic/vcarddlg.cpp
     PROPERTIES
       SKIP_PRECOMPILE_HEADERS ON
   )
@@ -449,7 +445,6 @@ target_link_libraries(mahogany PRIVATE
   mahogany_imap
   mahogany_compface
   mahogany_sqlite3
-  mahogany_versit
   ${wxWidgets_LIBRARIES}
   ${PLATFORM_LIBS}
 )
