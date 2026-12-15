@@ -129,13 +129,20 @@ CREATE INDEX emails_email ON emails (email COLLATE NOCASE);
 CREATE INDEX folders_folder ON entry_folders (folder);
 ```
 
+The book name is used to identify it in Mahogany configuration, as the file
+name is used for the `.adb` files, and as the name of its folder on the
+server, so it can't be changed (and can't contain `/`). The name shown to
+the user is its `title`, which can be changed, like the name stored in the
+`.adb` file header.
+
 The entry UUID is called `uuid` and not `uid` to avoid confusing it with the
 IMAP message UIDs, stored in `server_uid`. The column containing the group
 path is called `path` rather than `group`, which is an SQL keyword.
 
 There is no separate table for groups: they exist only as the paths of the
 entries in them, both locally and on the server. A group without entries
-disappears.
+disappears. The groups created by the user are remembered in memory until
+the program exits, so that entries can be added to them.
 
 `AdbField_ExpandPriority` is stored as the `hidden` flag, as -1, meaning
 that the entry must not be used for address expansion, is the only value of
@@ -147,6 +154,11 @@ later.
 Using one column per field, rather than storing the vCard text, keeps the
 provider simple, as `AdbEntry` is field-based, and allows indexing the fields
 used for lookup. The vCard is generated only when uploading the entry.
+
+The database is accessed by `AdbSQLiteStore` class (`adb/AdbSQLiteStore.h`), which
+doesn't depend on the rest of the ADB code and can be tested on its own, and
+`AdbBook`, `AdbEntryGroup` and `AdbEntry` interfaces are implemented on top
+of it in `ProvSQLite.cpp`.
 
 ### Lookup
 
@@ -166,6 +178,11 @@ the in-memory index used for the `.adb` files:
   scan the table, which takes a few milliseconds for 10000 entries.
 
 FTS5 must be enabled when compiling SQLite (`SQLITE_ENABLE_FTS5`).
+
+This is not implemented yet: for now, the SQLite books support
+`AdbBook::GetGeneration()`, so the same in-memory index as for the `.adb`
+files is used for them, and the FTS table and the indices used only for the
+lookups are not created yet.
 
 ### Metadata
 

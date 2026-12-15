@@ -417,6 +417,9 @@
     <ClCompile Include="src\adb\ProvFC.cpp">
       <Filter>Source Files\adb\providers</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\ProvSQLite.cpp">
+      <Filter>Source Files\adb\providers</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\ExportText.cpp">
       <Filter>Source Files\adb\impexp</Filter>
     </ClCompile>

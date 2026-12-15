@@ -129,6 +129,7 @@ target_sources(mahogany PRIVATE
   adb/ImportVCard.cpp
   adb/ImportXFMail.cpp
   adb/ProvFC.cpp
+  adb/ProvSQLite.cpp
   adb/VCard.cpp
 
   # Modules

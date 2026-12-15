@@ -542,6 +542,7 @@
     <ClCompile Include="src\adb\AdbVCard.cpp" />
     <ClCompile Include="src\adb\Collect.cpp" />
     <ClCompile Include="src\adb\ProvFC.cpp" />
+    <ClCompile Include="src\adb\ProvSQLite.cpp" />
     <ClCompile Include="src\adb\VCard.cpp" />
     <ClCompile Include="src\adb\ExportText.cpp" />
     <ClCompile Include="src\adb\ExportVCard.cpp" />
