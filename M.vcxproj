@@ -532,6 +532,7 @@
     </ClCompile>
     <ClCompile Include="src\adb\AdbDialogs.cpp" />
     <ClCompile Include="src\adb\AdbEntry.cpp" />
+    <ClCompile Include="src\adb\AdbEntryMetadata.cpp" />
     <ClCompile Include="src\adb\AdbExport.cpp" />
     <ClCompile Include="src\adb\AdbFrame.cpp" />
     <ClCompile Include="src\adb\AdbImport.cpp" />

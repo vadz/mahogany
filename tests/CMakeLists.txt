@@ -13,6 +13,7 @@ add_executable(mtests
   MimeDecodeTest.cpp
   VCardTest.cpp
 
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbEntryMetadata.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbMigrate.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbSQLiteStore.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbVCard.cpp

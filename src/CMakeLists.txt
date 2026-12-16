@@ -112,6 +112,7 @@ target_sources(mahogany PRIVATE
   # Address book
   adb/AdbDialogs.cpp
   adb/AdbEntry.cpp
+  adb/AdbEntryMetadata.cpp
   adb/AdbExport.cpp
   adb/AdbFrame.cpp
   adb/AdbImport.cpp

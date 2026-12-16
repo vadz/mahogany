@@ -381,6 +381,9 @@
     <ClCompile Include="src\adb\AdbEntry.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\AdbEntryMetadata.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbExport.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
