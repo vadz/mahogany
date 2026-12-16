@@ -16,6 +16,8 @@
 #include <wx/filename.h>
 #include <wx/log.h>
 
+#include <sqlite3.h>
+
 namespace
 {
 
@@ -403,4 +405,242 @@ TEST_CASE("AdbSQLiteStore::Errors", "[adb][store]")
    }
 
    CHECK( !AdbSQLiteStore::Open(db.GetPath()) );
+}
+
+namespace
+{
+
+// Return the results of the lookup as a string of comma-separated full paths
+// of the entries, each followed by the field in which it matched.
+String DoLookup(const AdbSQLiteStore& store,
+                AdbSQLiteStore::Id book,
+                const String& what,
+                int where = AdbLookup_NickName |
+                            AdbLookup_FullName |
+                            AdbLookup_EMail,
+                int how = AdbLookup_StartsWith,
+                const String& path = String())
+{
+   String result;
+   for ( const auto& m : store.Lookup(book, path, what, where, how) )
+   {
+      if ( !result.empty() )
+         result += ", ";
+
+      if ( !m.path.empty() )
+         result << m.path << '/';
+      result << m.name << ':';
+
+      switch ( m.match )
+      {
+         case AdbLookup_NickName:     result += "nick"; break;
+         case AdbLookup_FullName:     result += "name"; break;
+         case AdbLookup_Organization: result += "org";  break;
+         case AdbLookup_HomePage:     result += "www";  break;
+         case AdbLookup_EMail:        result += "mail"; break;
+         default:                     result += "???";  break;
+      }
+   }
+
+   return result;
+}
+
+} // anonymous namespace
+
+TEST_CASE("AdbSQLiteStore::Lookup", "[adb][store]")
+{
+   TempDatabase db;
+   auto store = db.Open();
+
+   const auto book = store->CreateBook("Test");
+   REQUIRE( book );
+
+   auto john = MakeEntry("jdoe");
+   john.fields[AdbField_FullName] = "John Doe";
+   john.fields[AdbField_Organization] = "ACME Corp";
+   john.emails.push_back("John@Work.org");
+   REQUIRE( store->AddEntry(*book, john) );
+
+   auto zelie = MakeEntry("zm");
+   zelie.fields[AdbField_FullName] = String::FromUTF8("Z\xc3\xa9lie Martin");
+   REQUIRE( store->AddEntry(*book, zelie) );
+
+   auto elodie = MakeEntry(String::FromUTF8("\xc3\x89LODIE"));
+   elodie.fields[AdbField_FullName].clear();
+   elodie.fields[AdbField_FirstName] = String::FromUTF8("\xc3\x89lodie");
+   elodie.fields[AdbField_FamilyName] = "Dupont";
+   REQUIRE( store->AddEntry(*book, elodie) );
+
+   auto ignored = MakeEntry("johnny");
+   ignored.fields[AdbField_FullName] = "John Ignored";
+   ignored.fields[AdbField_ExpandPriority] = "-1";
+   REQUIRE( store->AddEntry(*book, ignored) );
+
+   // Another book, which must not be searched.
+   const auto other = store->CreateBook("Other");
+   REQUIRE( other );
+   REQUIRE( store->AddEntry(*other, MakeEntry("jdoe2")) );
+
+   SECTION("StartsWith")
+   {
+      CHECK( DoLookup(*store, *book, "jd") == "jdoe:nick" );
+      CHECK( DoLookup(*store, *book, "JO") == "jdoe:name" );
+
+      // Names are matched by any word in them, ignoring accents.
+      CHECK( DoLookup(*store, *book, "doe") == "jdoe:name" );
+      CHECK( DoLookup(*store, *book, "zel") == "zm:name" );
+      CHECK( DoLookup(*store, *book, "john d") == "jdoe:name" );
+      CHECK( DoLookup(*store, *book, "john m") == "" );
+      CHECK( DoLookup(*store, *book, "dup") ==
+               String::FromUTF8("\xc3\x89LODIE:name") );
+
+      // Non-ASCII characters are compared case-insensitively too, but only
+      // if the current locale supports it.
+      const String upperE = String::FromUTF8("\xc3\x89");
+      if ( upperE.Lower() == String::FromUTF8("\xc3\xa9") )
+      {
+         CHECK( DoLookup(*store, *book, String::FromUTF8("\xc3\xa9lo")) ==
+                  String::FromUTF8("\xc3\x89LODIE:nick") );
+      }
+      else
+      {
+         WARN( "Skipping non-ASCII case-insensitive lookup test." );
+      }
+
+      // All e-mail addresses are used.
+      CHECK( DoLookup(*store, *book, "zm@") == "zm:mail" );
+      CHECK( DoLookup(*store, *book, "john@w") == "jdoe:mail" );
+
+      // Strings without any words don't match any names.
+      CHECK( DoLookup(*store, *book, "@") == "" );
+   }
+
+   SECTION("Exact")
+   {
+      CHECK( DoLookup(*store, *book, "jd", AdbLookup_NickName,
+                      AdbLookup_Match) == "" );
+      CHECK( DoLookup(*store, *book, "JDOE", AdbLookup_NickName,
+                      AdbLookup_Match) == "jdoe:nick" );
+      CHECK( DoLookup(*store, *book, "john doe", AdbLookup_FullName,
+                      AdbLookup_Match) == "jdoe:name" );
+      CHECK( DoLookup(*store, *book, "john@work.org", AdbLookup_EMail,
+                      AdbLookup_Match) == "jdoe:mail" );
+   }
+
+   SECTION("Substring")
+   {
+      CHECK( DoLookup(*store, *book, "OE", AdbLookup_FullName,
+                      AdbLookup_Substring) == "jdoe:name" );
+      CHECK( DoLookup(*store, *book, "work", AdbLookup_EMail,
+                      AdbLookup_Substring) == "jdoe:mail" );
+      CHECK( DoLookup(*store, *book, "corp", AdbLookup_Organization,
+                      AdbLookup_Substring) == "jdoe:org" );
+   }
+
+   SECTION("Wildcards")
+   {
+      CHECK( DoLookup(*store, *book, "j*e") == "jdoe:nick" );
+      CHECK( DoLookup(*store, *book, "j?e", AdbLookup_NickName,
+                      AdbLookup_Substring) == "" );
+      CHECK( DoLookup(*store, *book, "jd?e", AdbLookup_NickName,
+                      AdbLookup_Substring) == "jdoe:nick" );
+      CHECK( DoLookup(*store, *book, "*@work.*", AdbLookup_EMail,
+                      AdbLookup_Match) == "jdoe:mail" );
+   }
+
+   SECTION("CaseSensitive")
+   {
+      CHECK( DoLookup(*store, *book, "JD", AdbLookup_NickName,
+                      AdbLookup_StartsWith | AdbLookup_CaseSensitive) == "" );
+      CHECK( DoLookup(*store, *book, "jd", AdbLookup_NickName,
+                      AdbLookup_StartsWith | AdbLookup_CaseSensitive) ==
+               "jdoe:nick" );
+      CHECK( DoLookup(*store, *book, "John@", AdbLookup_EMail,
+                      AdbLookup_StartsWith | AdbLookup_CaseSensitive) ==
+               "jdoe:mail" );
+   }
+
+   SECTION("Changes")
+   {
+      const auto id = store->FindEntry(*book, "", "jdoe");
+      REQUIRE( id );
+
+      john.fields[AdbField_FullName] = "Jack Smith";
+      john.emails.clear();
+      REQUIRE( store->UpdateEntry(*id, john) );
+      CHECK( DoLookup(*store, *book, "doe") == "" );
+      CHECK( DoLookup(*store, *book, "smi") == "jdoe:name" );
+      CHECK( DoLookup(*store, *book, "john@") == "" );
+
+      REQUIRE( store->DeleteEntry(*id) );
+      CHECK( DoLookup(*store, *book, "smi") == "" );
+      CHECK( DoLookup(*store, *book, "jd") == "" );
+
+      REQUIRE( store->DeleteBook(*book) );
+      CHECK( DoLookup(*store, *book, "zel") == "" );
+
+      // Check that the full text index was correctly updated by the triggers,
+      // including when deleting the entries of the deleted book.
+      sqlite3* raw = nullptr;
+      REQUIRE( sqlite3_open(db.GetPath().utf8_str(), &raw) == SQLITE_OK );
+      CHECK( sqlite3_exec(raw,
+                          "INSERT INTO entries_names(entries_names) "
+                          "VALUES('integrity-check')",
+                          nullptr, nullptr, nullptr) == SQLITE_OK );
+
+      sqlite3_stmt* stmt = nullptr;
+      REQUIRE( sqlite3_prepare_v2(raw,
+                                  "SELECT count(*) FROM entries_names "
+                                  "WHERE entries_names MATCH 'zelie'",
+                                  -1, &stmt, nullptr) == SQLITE_OK );
+      REQUIRE( sqlite3_step(stmt) == SQLITE_ROW );
+      CHECK( sqlite3_column_int(stmt, 0) == 0 );
+      sqlite3_finalize(stmt);
+
+      sqlite3_close(raw);
+   }
+
+   SECTION("Ignored")
+   {
+      const auto ids = store->FindHiddenEntries(*book);
+      REQUIRE( ids.size() == 1 );
+
+      const auto data = store->LoadEntry(ids[0]);
+      REQUIRE( data );
+      CHECK( data->fields[AdbField_NickName] == "johnny" );
+
+      CHECK( store->FindEntriesByField(*book, AdbField_NickName, "zm").size()
+               == 1 );
+   }
+}
+
+TEST_CASE("AdbSQLiteStore::LookupOrder", "[adb][store]")
+{
+   TempDatabase db;
+   auto store = db.Open();
+
+   const auto book = store->CreateBook("Test");
+   REQUIRE( book );
+
+   for ( const auto& name : { "b", "a" } )
+      REQUIRE( store->AddEntry(*book, MakeEntry(name)) );
+   REQUIRE( store->AddEntry(*book, MakeEntry("x", "g")) );
+   REQUIRE( store->AddEntry(*book, MakeEntry("y", "g/H")) );
+   REQUIRE( store->AddEntry(*book, MakeEntry("z", "F")) );
+   REQUIRE( store->AddEntry(*book, MakeEntry("w", "F/E/D")) );
+
+   // The subgroups come first, before the entries of the group itself.
+   CHECK( DoLookup(*store, *book, "*") ==
+            "F/E/D/w:nick, F/z:nick, g/H/y:nick, g/x:nick, a:nick, b:nick" );
+   CHECK( DoLookup(*store, *book, "*", AdbLookup_NickName,
+                   AdbLookup_Substring, "g") == "g/H/y:nick, g/x:nick" );
+
+   // Groups are returned in the same order and include the parent groups
+   // without any entries.
+   CHECK( store->GetAllGroupPaths(*book) ==
+            std::vector<String>{"F/E/D", "F/E", "F", "g/H", "g"} );
+
+   std::vector<String> paths{"a", "a/b", "B", "a/B/c", ""};
+   AdbSQLiteStore::SortPathsForLookup(paths);
+   CHECK( paths == std::vector<String>{"a/B/c", "a/b", "a", "B", ""} );
 }

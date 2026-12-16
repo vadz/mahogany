@@ -26,6 +26,8 @@
 
 #include "adb/AdbSQLiteStore.h"
 
+#include <wx/arrstr.h>
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -125,6 +127,80 @@ std::pair<String, String> GetSubpathsRange(const String& path)
    return { path + '/', path + '0' };
 }
 
+// Compare names in the order used by SortNames().
+int CompareNames(const String& a, const String& b)
+{
+   // Fall back to case-sensitive comparison to have a stable order for the
+   // names differing only in case.
+   const int rc = a.CmpNoCase(b);
+   if ( rc )
+      return rc;
+
+   return a.compare(b);
+}
+
+// Compare paths, already split into components, in the order used by
+// SortPathsForLookup().
+int ComparePathsForLookup(const wxArrayString& partsA,
+                          const wxArrayString& partsB)
+{
+   const size_t count = std::min(partsA.size(), partsB.size());
+   for ( size_t n = 0; n < count; n++ )
+   {
+      const int rc = CompareNames(partsA[n], partsB[n]);
+      if ( rc )
+         return rc;
+   }
+
+   // One of the paths is a prefix of the other one (or they're equal):
+   // subgroups come before their parents.
+   if ( partsA.size() == partsB.size() )
+      return 0;
+
+   return partsA.size() > partsB.size() ? -1 : 1;
+}
+
+// Split the path into its components.
+wxArrayString SplitPath(const String& path)
+{
+   return wxSplit(path, '/', '\0');
+}
+
+// Return true if the string contains only ASCII characters.
+bool IsAscii(const String& s)
+{
+   return std::all_of(s.begin(), s.end(),
+                      [](wxUniChar ch) { return ch.IsAscii(); });
+}
+
+// Implementation of adb_lower() SQL function returning its argument in lower
+// case, as String::Lower() does.
+//
+// Unlike NOCASE collation, this works for all characters and not just ASCII,
+// but the result depends on the current locale, so it can't be used in the
+// schema (and using it there would also make it impossible to use the
+// database without it, e.g. with sqlite3 command line tool) and is only used
+// in the queries.
+void SQLiteLower(sqlite3_context* context, int argc, sqlite3_value** argv)
+{
+   wxCHECK_RET( argc == 1, "adb_lower() takes a single argument" );
+
+   const auto text = sqlite3_value_text(argv[0]);
+   if ( !text )
+   {
+      sqlite3_result_null(context);
+      return;
+   }
+
+   const String s = String::FromUTF8(reinterpret_cast<const char*>(text),
+                                     sqlite3_value_bytes(argv[0]));
+
+   // Note that we must keep the string alive while using the buffer.
+   const String lower = s.Lower();
+   const auto buf = lower.utf8_str();
+   sqlite3_result_text(context, buf.data(), buf.length(), SQLITE_TRANSIENT);
+}
+
 } // anonymous namespace
 
 // ----------------------------------------------------------------------------
@@ -134,9 +210,18 @@ std::pair<String, String> GetSubpathsRange(const String& path)
 class AdbSQLiteStore::Statement
 {
 public:
+   // Use the cached statement for the SQL with static lifetime.
    Statement(const AdbSQLiteStore& store, const char* sql)
       : m_store(store),
         m_stmt(store.Prepare(sql))
+   {
+   }
+
+   // Prepare a new statement for dynamically generated SQL.
+   Statement(const AdbSQLiteStore& store, const std::string& sql)
+      : m_store(store),
+        m_owned(store.PrepareUncached(sql)),
+        m_stmt(m_owned.get())
    {
    }
 
@@ -145,8 +230,9 @@ public:
 
    ~Statement()
    {
-      // The statement is cached, so make it ready for reuse.
-      if ( m_stmt )
+      // The statement we own is finalized by m_owned dtor, but the cached
+      // one must be made ready for reuse.
+      if ( m_stmt && !m_owned )
       {
          sqlite3_reset(m_stmt);
          sqlite3_clear_bindings(m_stmt);
@@ -245,7 +331,14 @@ public:
 
 private:
    const AdbSQLiteStore& m_store;
+
+   // Only used for the uncached statements, must be declared before m_stmt
+   // as it is used to initialize it.
+   const StatementPtr m_owned;
+
+   // The statement used, either cached or the same as m_owned.
    sqlite3_stmt* const m_stmt;
+
    bool m_failed = false;
 };
 
@@ -280,6 +373,12 @@ std::shared_ptr<AdbSQLiteStore> AdbSQLiteStore::Open(const String& path)
    // Wait for a while if another process is writing to the database, e.g.
    // another Mahogany instance.
    sqlite3_busy_timeout(db.get(), 5000);
+
+   sqlite3_create_function_v2(db.get(), "adb_lower", 1,
+                              SQLITE_UTF8 |
+                              SQLITE_DETERMINISTIC |
+                              SQLITE_INNOCUOUS,
+                              nullptr, SQLiteLower, nullptr, nullptr, nullptr);
 
    std::shared_ptr<AdbSQLiteStore>
       store(new AdbSQLiteStore(std::move(db), path));
@@ -353,17 +452,47 @@ bool AdbSQLiteStore::InitSchema()
       ");"
       "CREATE UNIQUE INDEX entries_key ON entries (book_id, path, name)"
       "  WHERE deleted = 0;"
+      "CREATE INDEX entries_name ON entries (name COLLATE NOCASE)"
+      "  WHERE deleted = 0;"
+      "CREATE INDEX entries_email ON entries (email COLLATE NOCASE)"
+      "  WHERE deleted = 0;"
       "CREATE TABLE emails ("
       "  entry_id INTEGER NOT NULL REFERENCES entries ON DELETE CASCADE,"
       "  position INTEGER NOT NULL,"
       "  email TEXT NOT NULL,"
       "  PRIMARY KEY (entry_id, position)"
       ");"
+      "CREATE INDEX emails_email ON emails (email COLLATE NOCASE);"
       "CREATE TABLE entry_folders ("
       "  entry_id INTEGER NOT NULL REFERENCES entries ON DELETE CASCADE,"
       "  folder TEXT NOT NULL,"
       "  PRIMARY KEY (entry_id, folder)"
       ");"
+      "CREATE INDEX folders_folder ON entry_folders (folder);"
+      "CREATE VIRTUAL TABLE entries_names USING fts5("
+      "  full_name, first_name, family_name,"
+      "  content = 'entries', content_rowid = 'id',"
+      "  tokenize = 'unicode61 remove_diacritics 2'"
+      ");"
+      "CREATE TRIGGER entries_names_insert AFTER INSERT ON entries BEGIN"
+      "  INSERT INTO entries_names (rowid, full_name, first_name, family_name)"
+      "  VALUES (new.id, new.full_name, new.first_name, new.family_name);"
+      "END;"
+      "CREATE TRIGGER entries_names_delete AFTER DELETE ON entries BEGIN"
+      "  INSERT INTO entries_names"
+      "  (entries_names, rowid, full_name, first_name, family_name)"
+      "  VALUES ('delete', old.id, old.full_name, old.first_name,"
+      "          old.family_name);"
+      "END;"
+      "CREATE TRIGGER entries_names_update"
+      "  AFTER UPDATE OF full_name, first_name, family_name ON entries BEGIN"
+      "  INSERT INTO entries_names"
+      "  (entries_names, rowid, full_name, first_name, family_name)"
+      "  VALUES ('delete', old.id, old.full_name, old.first_name,"
+      "          old.family_name);"
+      "  INSERT INTO entries_names (rowid, full_name, first_name, family_name)"
+      "  VALUES (new.id, new.full_name, new.first_name, new.family_name);"
+      "END;"
       "PRAGMA user_version = " + std::to_string(SCHEMA_VERSION) + ";";
 
    if ( !Exec(sql.c_str()) )
@@ -382,10 +511,17 @@ void AdbSQLiteStore::SortNames(std::vector<String>& names)
    std::sort(names.begin(), names.end(),
              [](const String& a, const String& b)
              {
-               // Fall back to case-sensitive comparison to have a stable
-               // order for the names differing only in case.
-               const int rc = a.CmpNoCase(b);
-               return rc ? rc < 0 : a < b;
+               return CompareNames(a, b) < 0;
+             });
+}
+
+/* static */
+void AdbSQLiteStore::SortPathsForLookup(std::vector<String>& paths)
+{
+   std::sort(paths.begin(), paths.end(),
+             [](const String& a, const String& b)
+             {
+               return ComparePathsForLookup(SplitPath(a), SplitPath(b)) < 0;
              });
 }
 
@@ -429,6 +565,20 @@ sqlite3_stmt* AdbSQLiteStore::Prepare(const char* sql) const
    m_statements.emplace(sql, StatementPtr(stmt));
 
    return stmt;
+}
+
+AdbSQLiteStore::StatementPtr
+AdbSQLiteStore::PrepareUncached(const std::string& sql) const
+{
+   sqlite3_stmt* stmt = nullptr;
+   if ( sqlite3_prepare_v2(m_db.get(), sql.c_str(), sql.size() + 1,
+                           &stmt, nullptr) != SQLITE_OK )
+   {
+      LogError(_("Failed to prepare SQL statement"));
+      return nullptr;
+   }
+
+   return StatementPtr(stmt);
 }
 
 void AdbSQLiteStore::LogError(const String& context) const
@@ -956,6 +1106,390 @@ bool AdbSQLiteStore::DeleteEntry(Id entry)
             sqlMarkDeleted.c_str(),
             [entry](Statement& stmt) { stmt.BindInt(1, entry); }
           );
+}
+
+// ----------------------------------------------------------------------------
+// lookup
+// ----------------------------------------------------------------------------
+
+namespace
+{
+
+// Return the FTS5 query matching all the words in the given string as
+// prefixes of the words in the indexed columns, or an empty string if there
+// are no words in it at all.
+std::string MakeWordsPrefixQuery(const String& what)
+{
+   std::string query;
+   for ( const auto& word : wxSplit(what, ' ', '\0') )
+   {
+      // The FTS tokenizer ignores everything but letters and digits, so
+      // skip the words consisting only of the other characters, as using
+      // them in the query would match nothing.
+      if ( std::none_of(word.begin(), word.end(),
+                        [](wxUniChar ch) { return wxIsalnum(ch); }) )
+         continue;
+
+      if ( !query.empty() )
+         query += ' ';
+
+      // Use the word as a phrase, which can also contain several tokens,
+      // e.g. "o'b", and match all the words starting with its last token.
+      String phrase = word;
+      phrase.Replace("\"", "\"\"");
+
+      query += '"';
+      query += phrase.utf8_str();
+      query += "\"*";
+   }
+
+   return query;
+}
+
+// Escape the special GLOB characters which are not special in the patterns
+// used by Mahogany, i.e. everything except '*' and '?'.
+String EscapeGlob(const String& s)
+{
+   String out;
+   out.reserve(s.length());
+   for ( const wxUniChar ch : s )
+   {
+      if ( ch == '[' )
+         out += "[[]";
+      else
+         out += ch;
+   }
+
+   return out;
+}
+
+} // anonymous namespace
+
+std::vector<AdbSQLiteStore::LookupMatch>
+AdbSQLiteStore::Lookup(Id book,
+                       const String& path,
+                       const String& what,
+                       int where,
+                       int how) const
+{
+   const bool caseSensitive = (how & AdbLookup_CaseSensitive) != 0;
+   const String key = caseSensitive ? what : what.Lower();
+
+   // Determine how to compare the field values with the key, using the
+   // same logic as AdbEntryStoredInMemory::Matches().
+   enum class Mode { Exact, Prefix, Substring, Glob };
+
+   Mode mode;
+   String arg = key;
+   if ( key.find_first_of("*?") != String::npos )
+   {
+      mode = Mode::Glob;
+      arg = EscapeGlob(key);
+
+      if ( how & AdbLookup_Substring )
+         arg = '*' + arg + '*';
+      else if ( how & AdbLookup_StartsWith )
+         arg += '*';
+   }
+   else if ( how & AdbLookup_Substring )
+   {
+      mode = Mode::Substring;
+   }
+   else if ( how & AdbLookup_StartsWith )
+   {
+      mode = Mode::Prefix;
+   }
+   else
+   {
+      mode = Mode::Exact;
+   }
+
+   // NOCASE indices can be used for exact and prefix matches if the key is
+   // ASCII: in this case, they find the same entries as comparing the
+   // values converted to lower case would, as NOCASE folds the case of
+   // ASCII characters only, but non-ASCII characters can't match the key
+   // anyhow.
+   const bool canUseNoCase = !caseSensitive &&
+                              (mode == Mode::Exact || mode == Mode::Prefix) &&
+                                 IsAscii(key);
+
+   // Return the condition comparing the given column with the argument,
+   // which is always bound to ?5, and, for the prefix comparisons using the
+   // index, the end of the range to ?6.
+   //
+   // If hasNoCaseIndex is true, the column has NOCASE index which is used if
+   // possible.
+   const auto makeCondition = [=](const char* column, bool hasNoCaseIndex)
+   {
+      if ( hasNoCaseIndex && canUseNoCase )
+      {
+         const std::string col = column;
+         if ( mode == Mode::Exact )
+            return col + " = ?5 COLLATE NOCASE";
+
+         return col + " >= ?5 COLLATE NOCASE AND " +
+                col + " < ?6 COLLATE NOCASE";
+      }
+
+      std::string expr = column;
+      if ( !caseSensitive )
+         expr = "adb_lower(" + expr + ")";
+
+      switch ( mode )
+      {
+         case Mode::Exact:
+            return expr + " = ?5";
+
+         case Mode::Prefix:
+            return "instr(" + expr + ", ?5) = 1";
+
+         case Mode::Substring:
+            return "instr(" + expr + ", ?5) > 0";
+
+         case Mode::Glob:
+            return expr + " GLOB ?5";
+      }
+
+      return std::string();
+   };
+
+   // The condition for each field, in the order of their priority: if the
+   // entry matches in several fields, the first one is reported, as for
+   // AdbEntry::Matches().
+   struct FieldCondition
+   {
+      int field;
+      std::string cond;
+
+      // True if the condition selects the entries using an index or by
+      // their ids, in which case we must prevent SQLite from using the
+      // index on the book and path instead (it would do it because it has
+      // no statistics showing that they're not selective at all), or false
+      // if all entries of the book need to be scanned anyhow.
+      bool indexed;
+   };
+   std::vector<FieldCondition> conditions;
+
+   // Bound to ?5 instead of the argument when using the full text search.
+   std::string ftsQuery;
+
+   if ( where & AdbLookup_NickName )
+   {
+      conditions.push_back({AdbLookup_NickName,
+                            makeCondition("name", true),
+                            canUseNoCase});
+   }
+
+   if ( where & AdbLookup_FullName )
+   {
+      if ( mode == Mode::Prefix && !caseSensitive )
+         ftsQuery = MakeWordsPrefixQuery(what);
+
+      if ( !ftsQuery.empty() )
+      {
+         conditions.push_back({AdbLookup_FullName,
+                               "id IN (SELECT rowid FROM entries_names "
+                               "WHERE entries_names MATCH ?5)",
+                               true});
+      }
+      else
+      {
+         conditions.push_back({AdbLookup_FullName,
+                               makeCondition("full_name", false),
+                               false});
+      }
+   }
+
+   if ( where & AdbLookup_Organization )
+   {
+      conditions.push_back({AdbLookup_Organization,
+                            makeCondition("organization", false),
+                            false});
+   }
+
+   if ( where & AdbLookup_HomePage )
+   {
+      conditions.push_back({AdbLookup_HomePage,
+                            makeCondition("home_page", false),
+                            false});
+   }
+
+   if ( where & AdbLookup_EMail )
+   {
+      // Use separate queries for the primary and other addresses, as SQLite
+      // can't use the index when combining them using OR.
+      const std::string cond = makeCondition("email", true);
+      conditions.push_back({AdbLookup_EMail, cond, canUseNoCase});
+      conditions.push_back({AdbLookup_EMail,
+                            "id IN (SELECT entry_id FROM emails WHERE " +
+                            cond + ")",
+                            true});
+   }
+
+   // All characters sort before U+10FFFF, so all strings starting with the
+   // key are in the range [key, key + U+10FFFF).
+   const String argEnd = arg + wxUniChar(0x10FFFF);
+
+   const auto range = GetSubpathsRange(path);
+
+   std::vector<LookupMatch> matches;
+   std::set<Id> found;
+
+   for ( const auto& fc : conditions )
+   {
+      // Unary plus prevents the use of the index for the book and path.
+      const char* const plus = fc.indexed ? "+" : "";
+
+      std::string sql = "SELECT id, path, name FROM entries WHERE ";
+      sql += plus;
+      sql += "book_id = ?1 AND deleted = 0 AND hidden = 0 ";
+      if ( !path.empty() )
+      {
+         sql += "AND (";
+         sql += plus;
+         sql += "path = ?2 OR (";
+         sql += plus;
+         sql += "path >= ?3 AND ";
+         sql += plus;
+         sql += "path < ?4)) ";
+      }
+
+      sql += "AND " + fc.cond;
+
+      Statement stmt(*this, sql);
+      stmt.BindInt(1, book);
+      if ( !path.empty() )
+      {
+         stmt.BindText(2, path)
+             .BindText(3, range.first)
+             .BindText(4, range.second);
+      }
+
+      if ( fc.field == AdbLookup_FullName && !ftsQuery.empty() )
+      {
+         stmt.BindText(5, String::FromUTF8(ftsQuery));
+      }
+      else
+      {
+         stmt.BindText(5, arg);
+         if ( canUseNoCase && mode == Mode::Prefix )
+            stmt.BindText(6, argEnd);
+      }
+
+      while ( stmt.Next() )
+      {
+         const Id id = stmt.GetInt(0);
+         if ( !found.insert(id).second )
+            continue;
+
+         matches.push_back({id, stmt.GetText(1), stmt.GetText(2), fc.field});
+      }
+
+      if ( !stmt.IsOk() )
+         return {};
+   }
+
+   // Sort the matches, splitting each distinct path only once, as there
+   // can be many of them.
+   std::map<String, wxArrayString> pathsParts;
+   for ( const auto& m : matches )
+   {
+      if ( pathsParts.find(m.path) == pathsParts.end() )
+         pathsParts.emplace(m.path, SplitPath(m.path));
+   }
+
+   std::sort(matches.begin(), matches.end(),
+             [&pathsParts](const LookupMatch& a, const LookupMatch& b)
+             {
+               if ( a.path != b.path )
+               {
+                  return ComparePathsForLookup(pathsParts[a.path],
+                                               pathsParts[b.path]) < 0;
+               }
+
+               return CompareNames(a.name, b.name) < 0;
+             });
+
+   return matches;
+}
+
+std::vector<AdbSQLiteStore::Id>
+AdbSQLiteStore::FindHiddenEntries(Id book) const
+{
+   std::vector<Id> ids;
+
+   Statement stmt(*this,
+                  "SELECT id FROM entries "
+                  "WHERE book_id = ? AND deleted = 0 AND hidden = 1");
+   stmt.BindInt(1, book);
+   while ( stmt.Next() )
+      ids.push_back(stmt.GetInt(0));
+
+   return ids;
+}
+
+std::vector<AdbSQLiteStore::Id>
+AdbSQLiteStore::FindEntriesByField(Id book,
+                                   AdbField field,
+                                   const String& value) const
+{
+   std::string sql = "SELECT id FROM entries "
+                     "WHERE book_id = ? AND deleted = 0 AND ";
+   if ( field == AdbField_NickName )
+   {
+      sql += "name";
+   }
+   else
+   {
+      const auto it = std::find_if(std::begin(fieldColumns),
+                                   std::end(fieldColumns),
+                                   [field](const FieldColumn& fc)
+                                   {
+                                     return fc.field == field;
+                                   });
+      wxCHECK_MSG( it != std::end(fieldColumns), {}, "invalid field" );
+
+      sql += it->column;
+   }
+
+   sql += " = ?";
+
+   std::vector<Id> ids;
+
+   Statement stmt(*this, sql);
+   stmt.BindInt(1, book).BindText(2, value);
+   while ( stmt.Next() )
+      ids.push_back(stmt.GetInt(0));
+
+   return ids;
+}
+
+std::vector<String> AdbSQLiteStore::GetAllGroupPaths(Id book) const
+{
+   std::set<String> paths;
+
+   Statement stmt(*this,
+                  "SELECT DISTINCT path FROM entries "
+                  "WHERE book_id = ? AND deleted = 0 AND path <> ''");
+   stmt.BindInt(1, book);
+   while ( stmt.Next() )
+   {
+      // Add all the parent groups too, as they may not have any entries.
+      String path = stmt.GetText(0);
+      while ( paths.insert(path).second )
+      {
+         const size_t pos = path.rfind('/');
+         if ( pos == String::npos )
+            break;
+
+         path.erase(pos);
+      }
+   }
+
+   std::vector<String> result(paths.begin(), paths.end());
+   SortPathsForLookup(result);
+
+   return result;
 }
 
 bool

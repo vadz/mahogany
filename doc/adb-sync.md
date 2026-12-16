@@ -116,15 +116,18 @@ CREATE TABLE entry_folders (
     PRIMARY KEY (entry_id, folder)
 );
 
--- Full text index of the names, see "Lookup" below.
+-- Full text index of the names, see "Lookup" below, kept up to date by
+-- triggers on entries.
 CREATE VIRTUAL TABLE entries_names USING fts5 (
-    name, full_name, first_name, family_name,
+    full_name, first_name, family_name,
     content = 'entries', content_rowid = 'id',
     tokenize = 'unicode61 remove_diacritics 2'
 );
 
-CREATE INDEX entries_name ON entries (name COLLATE NOCASE);
-CREATE INDEX entries_email ON entries (email COLLATE NOCASE);
+CREATE INDEX entries_name ON entries (name COLLATE NOCASE)
+    WHERE deleted = 0;
+CREATE INDEX entries_email ON entries (email COLLATE NOCASE)
+    WHERE deleted = 0;
 CREATE INDEX emails_email ON emails (email COLLATE NOCASE);
 CREATE INDEX folders_folder ON entry_folders (folder);
 ```
@@ -163,10 +166,15 @@ of it in `ProvSQLite.cpp`.
 ### Lookup
 
 Address expansion becomes SQL queries over `entries` and `emails`, replacing
-the in-memory index used for the `.adb` files:
+the in-memory index used for the `.adb` files, which had to be rebuilt after
+any change and so would have to be rebuilt whenever an address is
+autocollected:
 
 - E-mail addresses and nicknames are matched by prefix, using the normal
-  indices above.
+  indices above. NOCASE collation only folds the case of ASCII characters,
+  but this doesn't matter when the string being looked up is ASCII, as is
+  almost always the case for them. Otherwise, the table is scanned as for
+  the substring searches below.
 - Names are matched by the prefix of any word in them, using the FTS5 index
   (e.g. `entries_names MATCH '"doe"*'`). This allows expanding both "John"
   and "Doe" to "John Doe", even for the autocollected entries which only
@@ -174,15 +182,20 @@ the in-memory index used for the `.adb` files:
   code, which matches the beginning of the entire field only, this finds
   entries by any part of their name, and ignores accents, so that "Zelie"
   also finds "Zélie". The FTS index is updated by triggers on `entries`.
-- Substring searches (`MP_ADB_SUBSTRINGEXPANSION`) can't use the indices and
-  scan the table, which takes a few milliseconds for 10000 entries.
+- Substring and wildcard searches (`MP_ADB_SUBSTRINGEXPANSION`), as well as
+  searches in the other fields (e.g. organization) or for the exact full
+  name (used when autocollecting addresses), can't use the indices and scan
+  the table, which takes about 15ms for 10000 entries.
+  They use `adb_lower()` SQL function, which converts the string to lower
+  case in the same way as `wxString::Lower()`. This function depends on the
+  current locale and so can be used only in the queries, but not in the
+  schema.
+
+The results are returned in the same order as when searching the book
+recursively, i.e. the entries of the subgroups come before the entries of
+their parent group.
 
 FTS5 must be enabled when compiling SQLite (`SQLITE_ENABLE_FTS5`).
-
-This is not implemented yet: for now, the SQLite books support
-`AdbBook::GetGeneration()`, so the same in-memory index as for the `.adb`
-files is used for them, and the FTS table and the indices used only for the
-lookups are not created yet.
 
 ### Metadata
 

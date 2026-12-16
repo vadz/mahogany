@@ -12,10 +12,17 @@
 
 #include <wx/init.h>
 
+#include <clocale>
 #include <cstdio>
 
 int main(int argc, char* argv[])
 {
+   // Mahogany uses the locale of the user, which is normally a UTF-8 one,
+   // so use it in the tests too, to allow testing case-insensitive
+   // comparisons of non-ASCII characters.
+   if ( !setlocale(LC_CTYPE, "C.UTF-8") )
+      setlocale(LC_CTYPE, "");
+
    wxInitializer init;
    if ( !init.IsOk() )
    {

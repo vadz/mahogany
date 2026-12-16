@@ -61,6 +61,16 @@ public:
     */
    static void SortNames(std::vector<String>& names);
 
+   /**
+      Sort the group paths in the order used by Lookup().
+
+      This is the order in which the groups are visited when searching the
+      book recursively, with the subgroups coming before their parent group,
+      i.e. the paths are sorted component by component using the same order
+      as SortNames(), but the longer paths come before their prefixes.
+    */
+   static void SortPathsForLookup(std::vector<String>& paths);
+
    /// Return the path of the database file.
    const String& GetPath() const { return m_path; }
 
@@ -190,6 +200,68 @@ public:
 
    //@}
 
+   /// @name Lookup
+   //@{
+
+   /// An entry found by Lookup().
+   struct LookupMatch
+   {
+      Id id = 0;
+      String path;
+      String name;
+
+      /// The field in which the entry matched, as AdbLookup_XXX constant.
+      int match = 0;
+   };
+
+   /**
+      Find the entries matching the given string.
+
+      This is similar to calling AdbEntry::Matches() for all entries in the
+      group with the given path and all its subgroups, or in the entire book
+      if the path is empty, but uses the indices if possible. Notice that,
+      unlike AdbEntry::Matches(), names are matched by prefix of any word in
+      them, ignoring accents, when using AdbLookup_StartsWith, so that e.g.
+      "zel" finds "Jeanne Zélie".
+
+      The entries with AdbField_ExpandPriority of -1 are never returned.
+
+      @param book the book to search in
+      @param path the group to search in, empty for the entire book
+      @param what the string to look for, may contain '*' and '?' wildcards
+      @param where combination of AdbLookup_XXX field constants
+      @param how combination of AdbLookup_XXX search mode constants
+      @return the matching entries in the order in which a recursive search
+         would find them: the entries in the subgroups, sorted as by
+         SortPathsForLookup(), come before the entries of the group itself,
+         and entries in the same group are sorted as by SortNames()
+    */
+   std::vector<LookupMatch> Lookup(Id book,
+                                   const String& path,
+                                   const String& what,
+                                   int where,
+                                   int how) const;
+
+   /**
+      Return the entries with AdbField_ExpandPriority of -1.
+
+      These entries are never used for address expansion. Notice that
+      FindEntriesByField() can't be used to find them, as this field is
+      stored as a flag and not as text.
+    */
+   std::vector<Id> FindHiddenEntries(Id book) const;
+
+   /// Return the entries with the given (exact) value of the field.
+   std::vector<Id> FindEntriesByField(Id book,
+                                      AdbField field,
+                                      const String& value) const;
+
+   /// Return the paths of all non-empty groups in the book, at any depth,
+   /// sorted as by SortPathsForLookup().
+   std::vector<String> GetAllGroupPaths(Id book) const;
+
+   //@}
+
 private:
    // Deleter closing the database.
    struct DatabaseCloser
@@ -224,6 +296,10 @@ private:
    // Get a cached prepared statement for the given SQL, which must be a
    // string literal or otherwise have static lifetime.
    sqlite3_stmt* Prepare(const char* sql) const;
+
+   // Prepare a statement which is not cached, this is used for dynamically
+   // generated SQL. Return null pointer on error.
+   StatementPtr PrepareUncached(const std::string& sql) const;
 
    // Log the last error with the given context.
    void LogError(const String& context) const;
