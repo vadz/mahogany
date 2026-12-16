@@ -2858,7 +2858,10 @@ void MProgressInfo::SetLabel(const wxString& label)
 
 void MProgressInfo::SetValue(size_t numDone)
 {
-   SetLabel(wxString::Format(_("%zu done"), numDone));
+   m_labelValue->SetLabel(wxString::Format(_("%zu done"), numDone));
+
+   m_frame->Refresh();
+   m_frame->Update();
 }
 
 MProgressInfo::~MProgressInfo()
