@@ -216,6 +216,11 @@ public:
      */
   virtual void SetMetadata(const AdbEntryMetadata& /* meta */) { }
 
+  // folders in which the address of this entry was collected, only supported
+  // by the books for which AdbBook::SupportsFolders() returns true
+    /// add the folder if the entry doesn't have it yet
+  virtual void AddFolder(const String& /* folder */) { }
+
   // other operations
     /// check whether we match the given string (see AdbLookup_xxx constants)
   virtual int Matches(const wxChar *str, int where, int how) const = 0;

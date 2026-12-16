@@ -86,6 +86,13 @@ public:
     // this is implemented in AdbManager.cpp and only used there
   const AdbLookupIndex *GetLookupIndex();
 
+    // return true if the entries of this book support AdbEntry::AddFolder()
+    //
+    // if they do, autocollected addresses are stored in the book root and the
+    // folder in which they were collected is added to them, otherwise they
+    // are stored in the subgroups named after the folders
+  virtual bool SupportsFolders() const { return false; }
+
     // return true if this book implements Lookup() and GetEntriesToIgnore(),
     // in which case they are used instead of the lookup index
   virtual bool HasLookup() const { return false; }

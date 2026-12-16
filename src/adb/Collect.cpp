@@ -181,29 +181,34 @@ void AutoCollectAddress(const String& email,
          return;
       }
 
-      // NB: we only look for this entry in the group where we're going to
-      //     create it as looking for it in all address books (or even just in
-      //     the entire autocollectbook) is too slow currently - and this
-      //     is, anyhow, not needed in 99% of cases because you either get a
-      //     message from a person who had already posted to this folder or
-      //     from a person you don't know, usually. And even if/when you do get
-      //     a mail from someone whose address you already have, it's still
-      //     better to create a duplicate entry than to annoy the user with a
-      //     long delay
+      // the name of the folder in which the address was collected
+      String folder = groupName;
+      if ( !folder.empty() && folder[0u] == '/' )
+         folder.erase(0, 1);
 
-      AdbEntryGroup *group;
-      if( !groupName.empty() )
+      // if the book supports it, store the folder in the entry itself and
+      // put all entries in the root of the book, which can be searched
+      // quickly, otherwise use the group named after the folder
+      const bool useFolders = autocollectbook->SupportsFolders();
+      const auto addFolder = [useFolders, &folder](AdbEntry *entry)
       {
-         wxString adbGroupName;
-         if ( groupName[0u] == '/' )
-            adbGroupName = groupName.c_str() + 1;
-         else
-            adbGroupName = groupName;
+         if ( useFolders && !folder.empty() )
+            entry->AddFolder(folder);
+      };
 
-         group = autocollectbook->CreateGroup(adbGroupName);
-      }
-      else
-         group = nullptr;
+      // NB: when not using folders, we only look for this entry in the group
+      //     where we're going to create it as looking for it in all address
+      //     books (or even just in the entire autocollectbook) is too slow
+      //     for the books not supporting fast lookup - and this is, anyhow,
+      //     not needed in 99% of cases because you either get a message from
+      //     a person who had already posted to this folder or from a person
+      //     you don't know, usually. And even if/when you do get a mail from
+      //     someone whose address you already have, it's still better to
+      //     create a duplicate entry than to annoy the user with a long delay
+
+      AdbEntryGroup *group = nullptr;
+      if ( !useFolders && !folder.empty() )
+         group = autocollectbook->CreateGroup(folder);
 
       if ( !group )
       {
@@ -225,6 +230,7 @@ void AutoCollectAddress(const String& email,
             AdbEntry *entry = matches[0];
             entry->IncRef();
             entry->AddEMail(email);
+            addFolder(entry);
 
             wxString nickname;
             entry->GetField(AdbField_NickName, &nickname);
@@ -270,6 +276,7 @@ void AutoCollectAddress(const String& email,
                   entry->SetField(AdbField_NickName, name);
                   entry->SetField(AdbField_FullName, name);
                   entry->SetField(AdbField_EMail, email);
+                  addFolder(entry);
 
                   // providers supporting metadata store this information in
                   // it, but keep the comment for those which don't
@@ -316,6 +323,8 @@ void AutoCollectAddress(const String& email,
          // that it's the same person) -- but check that the existing entry
          // does have a name, and set it if it doesn't but we have the "real"
          // name (i.e. not the one extracted from email address)
+         addFolder(matches[0]);
+
          String nameFromEmail = email.BeforeFirst('@');
          if ( name != nameFromEmail )
          {

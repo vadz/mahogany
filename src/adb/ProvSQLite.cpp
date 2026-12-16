@@ -155,6 +155,8 @@ public:
    AdbEntryMetadata GetMetadata() const override { return m_meta; }
    void SetMetadata(const AdbEntryMetadata& meta) override;
 
+   void AddFolder(const String& folder) override;
+
    MOBJECT_DEBUG(SQLiteEntry)
 
 private:
@@ -260,6 +262,7 @@ public:
    size_t GetNumberOfEntries() const override;
 
    bool IsLocal() const override { return true; }
+   bool SupportsFolders() const override { return true; }
    bool IsReadOnly() const override { return false; }
 
    bool HasLookup() const override { return true; }
@@ -508,6 +511,19 @@ void SQLiteEntry::SetMetadata(const AdbEntryMetadata& meta)
 {
    m_meta = meta;
    m_metaChanged = true;
+   m_bDirty = true;
+}
+
+void SQLiteEntry::AddFolder(const String& folder)
+{
+   if ( std::find(m_folders.begin(),
+                  m_folders.end(),
+                  folder) != m_folders.end() )
+   {
+      return;
+   }
+
+   m_folders.push_back(folder);
    m_bDirty = true;
 }
 

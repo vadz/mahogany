@@ -422,6 +422,12 @@ is already known is seen again in a different folder, the folder is added to
 the existing entry. Adding a folder modifies the entry, so it is uploaded
 again: this happens only the first time an address is seen in each folder.
 
+This is done for the books for which `AdbBook::SupportsFolders()` returns
+true, using `AdbEntry::AddFolder()`, i.e. only for the SQLite books: the
+other ones still use the groups. As all entries are in the book root, the
+existing entry is searched for in the entire book and not only in the
+group corresponding to the folder, which is fast thanks to the indices.
+
 This allows ordering completions by proximity of the folder in which they were
 collected to the current one: the current folder first, then its parent, and
 so on, then all the rest. This ordering is not implemented as part of this
