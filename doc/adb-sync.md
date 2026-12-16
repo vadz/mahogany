@@ -436,11 +436,22 @@ work.
 
 ## Import
 
-"Tools|Upload address books..." imports all `.adb` books into the local store
-and synchronizes them. The menu item is added to the Tools menu using
-`wxMainFrame::AddModulesMenu()`, as the modules do. Mahogany also offers
-to run it once, at startup, if the local store is empty and `.adb` files
-exist.
+"Book|Import old address books..." in the ADB editor imports all `.adb`
+books into the local store: those in the list of books used by the ADB
+editor and for address expansion, and the books used for autocollection,
+which can be set globally or for individual folders. Each book is imported
+into the SQLite book named after its file, without the `.adb` extension,
+which is created if it doesn't exist yet. The editor saves all changes to
+the books before the import and reloads the updated list of books after it.
+
+A book imported into the SQLite book currently used for autocollection is
+handled as an autocollect book too: after an import, the settings refer to
+the new books, but importing the old ones again, e.g. after reopening them
+in the editor, must still filter their addresses.
+
+With synchronization, this command will also upload the imported books and
+Mahogany will offer to run it once, at startup, if the local store is empty
+and `.adb` files exist.
 
 For each entry:
 
@@ -482,9 +493,11 @@ For each entry:
   the autocollected entries, as described above, and their `modified` time
   is unknown, so it remains NULL.
 
-The `.adb` files are not modified, and the options referring to them, e.g.
-`MP_AUTOCOLLECT_ADB`, are changed to refer to the new books only after the
-import succeeds.
+The `.adb` files are not modified, and the options referring to them, i.e.
+the list of books and `MP_AUTOCOLLECT_ADB`, are changed to refer to the new
+books only after the import of all books succeeds. Each book is imported in a
+single transaction, so a failure leaves the books imported before it in the
+store, but this is harmless as importing them again merges the entries.
 
 Uploading the existing books creates a message per entry. Appending each one
 separately takes a server round trip each, so the initial upload should use

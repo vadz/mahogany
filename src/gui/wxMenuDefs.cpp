@@ -543,6 +543,7 @@ static const MenuItemInfo g_aMenuItems[] =
    { WXMENU_SEPARATOR,     "",                  ""                         , wxITEM_NORMAL },
    { WXMENU_ADBBOOK_EXPORT,gettext_noop("&Export..."),        gettext_noop("Export address book data to another programs format"), wxITEM_NORMAL },
    { WXMENU_ADBBOOK_IMPORT,gettext_noop("&Import..."),        gettext_noop("Import data from an address book in another programs format"), wxITEM_NORMAL },
+   { WXMENU_ADBBOOK_IMPORT_OLD,gettext_noop("Import old address &books..."), gettext_noop("Import all address books in the old format into the local database"), wxITEM_NORMAL },
    { WXMENU_SUBMENU,       gettext_noop("&vCard"), "", wxITEM_NORMAL },
       { WXMENU_ADBBOOK_VCARD_IMPORT, gettext_noop("I&mport vCard file..."),
                                      gettext_noop("Create an entry from vCard file"), wxITEM_NORMAL },

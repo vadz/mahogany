@@ -16,6 +16,11 @@
 
 #include <functional>
 
+class AdbBook;
+class AdbEntryGroup;
+class wxArrayString;
+class wxFrame;
+
 /// Options affecting the conversion of the entries by AdbMigrateEntry().
 struct AdbMigrateOptions
 {
@@ -120,5 +125,74 @@ bool AdbAddOrMergeEntry(AdbSQLiteStore& store,
                         AdbSQLiteStore::Id book,
                         const AdbEntryData& data,
                         AdbMigrateStats& stats);
+
+/**
+   Migrate all entries of the given book to the SQLite book with the given
+   name.
+
+   The SQLite book is created if it doesn't exist yet, in which case the
+   title and description of the old book are copied to it, if they're set.
+   Otherwise the entries are merged into the existing book.
+
+   All changes are done in a single transaction, so either all entries are
+   migrated or none of them are.
+
+   @param store the store containing the SQLite books
+   @param book the book to migrate the entries of, it isn't modified
+   @param newName the name of the SQLite book to migrate the entries to
+   @param options the options for AdbMigrateEntry()
+   @param stats updated with the results of the migration
+   @param progress called after processing each entry, may be empty
+   @return false if an error occurred, it is logged by this function
+ */
+bool AdbMigrateBook(AdbSQLiteStore& store,
+                    AdbBook& book,
+                    const String& newName,
+                    const AdbMigrateOptions& options,
+                    AdbMigrateStats& stats,
+                    const std::function<void ()>& progress = {});
+
+/**
+   Update the list of books after migrating them.
+
+   The arrays contain the names of the books and their providers, as stored
+   in the configuration: the books using the native provider (or with empty
+   provider, which means that it is autodetected) which were migrated are
+   replaced with the new SQLite books, the other ones are kept.
+
+   @param books the names of the books, updated by this function
+   @param providers the names of their providers, updated by this function
+   @param getNewName returns the name of the SQLite book to which the book
+      with the given name was migrated or an empty string if it wasn't
+ */
+void AdbMigrateBookList(wxArrayString& books,
+                        wxArrayString& providers,
+                        const std::function<String (const String&)>&
+                           getNewName);
+
+/// The name of the native ADB provider used for the .adb books.
+constexpr const char* NATIVE_ADB_PROVIDER_NAME = "FCDataProvider";
+
+/**
+   Import all the .adb books into the SQLite store.
+
+   This interactively imports all books using the native provider in the list
+   of the books used by the ADB editor and for the address expansion and the
+   books used for autocollection into the SQLite books with the same names
+   and, if this succeeds, updates the configuration to use the new books.
+
+   The ADB editor saves its list of books when it is closed, which would
+   overwrite the changes done by this function, so it refuses to run while
+   the editor is shown, unless it is called by the editor itself, which must
+   then save its list of books before calling it and reload it afterwards.
+
+   This function is not used by the unit tests, unlike the other ones in this
+   file, and is defined in a separate source file.
+
+   @param parent the parent frame for the dialogs
+   @param fromEditor true if called by the ADB editor
+   @return true if the books were imported, false on error or if cancelled
+ */
+bool AdbMigrateBooks(wxFrame *parent, bool fromEditor = false);
 
 #endif // M_ADB_ADBMIGRATE_H_

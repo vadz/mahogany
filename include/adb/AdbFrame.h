@@ -18,6 +18,9 @@ class wxFrame;
 /// create the ADB frame if it doesn't exist and show it
 extern void ShowAdbFrame(wxFrame *parent);
 
+/// return true if the ADB frame is currently shown
+extern bool IsAdbFrameShown();
+
 // add the given address book to the list of address books opened in the ADB
 // editor
 extern void AddBookToAdbEditor(const String& adbname, const String& provname);

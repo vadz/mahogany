@@ -11,6 +11,7 @@
 #include "MTests.h"
 
 #include "adb/AdbMigrate.h"
+#include "adb/ProvSQLite.h"
 
 #include "TempDatabase.h"
 
@@ -404,4 +405,55 @@ TEST_CASE("AdbAddOrMergeEntry", "[adb][migrate]")
 
       CHECK( load("", "John") == before );
    }
+}
+
+TEST_CASE("AdbMigrateBookList", "[adb][migrate]")
+{
+   wxArrayString books, providers;
+
+   const auto add = [&](const char* book, const char* provider)
+   {
+      books.push_back(book);
+      providers.push_back(provider);
+   };
+
+   add("/home/user/.M/work.adb", "FCDataProvider");
+   add("friends.adb", "");
+   add("other", "SQLiteDataProvider");
+   add("/home/user/.M/autocollect.adb", "FCDataProvider");
+   add("notmigrated.adb", "FCDataProvider");
+   add("autocollect.adb", "FCDataProvider");
+
+   // The provider of the last book is missing, it is autodetected.
+   books.push_back("/home/user/old/work.adb");
+
+   const auto getNewName = [](const String& name)
+   {
+      if ( name == "/home/user/.M/work.adb" )
+         return String("work");
+      if ( name == "friends.adb" )
+         return String("friends");
+      if ( name.EndsWith("autocollect.adb") )
+         return String("autocollect");
+      if ( name == "/home/user/old/work.adb" )
+         return String("work-2");
+
+      return String();
+   };
+
+   AdbMigrateBookList(books, providers, getNewName);
+
+   const auto sqlite = String(SQLITE_ADB_PROVIDER_NAME);
+   CHECK( books == wxArrayString{"work",
+                                 "friends",
+                                 "other",
+                                 "autocollect",
+                                 "notmigrated.adb",
+                                 "work-2"} );
+   CHECK( providers == wxArrayString{sqlite,
+                                     sqlite,
+                                     sqlite,
+                                     sqlite,
+                                     "FCDataProvider",
+                                     sqlite} );
 }

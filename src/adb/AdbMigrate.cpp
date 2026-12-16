@@ -24,9 +24,15 @@
 #  include <wx/intl.h>
 #endif // USE_PCH
 
+#include "adb/AdbBook.h"
 #include "adb/AdbMigrate.h"
+#include "adb/ProvSQLite.h"
 
+#include "pointers.h"
+
+#include <wx/arrstr.h>
 #include <wx/datetime.h>
+#include <wx/filename.h>
 
 #include <algorithm>
 #include <unordered_set>
@@ -160,6 +166,64 @@ void RemoveNameComponentsFromPath(AdbEntryData& data)
    {
       path.erase(path.length() - components.length() - 1);
    }
+}
+
+// Migrate all entries of the given group and its subgroups.
+bool MigrateGroup(AdbSQLiteStore& store,
+                  AdbSQLiteStore::Id book,
+                  AdbEntryGroup *group,
+                  const String& path,
+                  const AdbMigrateOptions& options,
+                  AdbMigrateStats& stats,
+                  const std::function<void ()>& progress)
+{
+   wxArrayString names;
+   group->GetEntryNames(names);
+   for ( const auto& name : names )
+   {
+      RefCounter<AdbEntry> entry(group->GetEntry(name));
+      if ( !entry )
+      {
+         wxLogWarning(_("Failed to read the address book entry \"%s\"."),
+                      path.empty() ? name : path + '/' + name);
+         continue;
+      }
+
+      AdbEntryData data = AdbGetEntryData(*entry, path);
+      if ( AdbMigrateEntry(data, options, stats) )
+      {
+         if ( data.meta.id.empty() )
+            data.meta.id = AdbEntryMetadata::GenerateId();
+
+         if ( !AdbAddOrMergeEntry(store, book, data, stats) )
+            return false;
+      }
+
+      if ( progress )
+         progress();
+   }
+
+   names.clear();
+   group->GetGroupNames(names);
+   for ( const auto& name : names )
+   {
+      RefCounter<AdbEntryGroup> subgroup(group->GetGroup(name));
+      if ( !subgroup )
+         continue;
+
+      if ( !MigrateGroup(store,
+                         book,
+                         subgroup.get(),
+                         path.empty() ? name : path + '/' + name,
+                         options,
+                         stats,
+                         progress) )
+      {
+         return false;
+      }
+   }
+
+   return true;
 }
 
 // Remove the addresses which wouldn't be collected now from the entry.
@@ -417,4 +481,90 @@ bool AdbAddOrMergeEntry(AdbSQLiteStore& store,
 
    stats.merged++;
    return true;
+}
+
+bool AdbMigrateBook(AdbSQLiteStore& store,
+                    AdbBook& book,
+                    const String& newName,
+                    const AdbMigrateOptions& options,
+                    AdbMigrateStats& stats,
+                    const std::function<void ()>& progress)
+{
+   AdbSQLiteStore::Transaction transaction(store);
+
+   // Reuse the existing book, which could have been created by a previous
+   // migration, possibly on another machine, as the entries are merged.
+   auto bookId = store.FindBook(newName);
+   if ( !bookId )
+   {
+      bookId = store.CreateBook(newName);
+      if ( !bookId )
+         return false;
+
+      // Only copy the title and the description if they are explicitly set
+      // and are not the defaults provided by the native provider.
+      const String title = book.GetName();
+      if ( title != book.GetFileName() )
+      {
+         if ( !store.SetBookTitle(*bookId, title) )
+            return false;
+      }
+
+      const String desc = book.GetDescription();
+      if ( desc != wxFileName(book.GetFileName()).GetName() )
+      {
+         if ( !store.SetBookDescription(*bookId, desc) )
+            return false;
+      }
+   }
+
+   if ( !MigrateGroup(store, *bookId, &book, String(), options, stats,
+                      progress) )
+      return false;
+
+   return transaction.Commit();
+}
+
+void AdbMigrateBookList(wxArrayString& books,
+                        wxArrayString& providers,
+                        const std::function<String (const String&)>&
+                           getNewName)
+{
+   wxArrayString booksNew,
+                 providersNew;
+   for ( size_t n = 0; n < books.size(); n++ )
+   {
+      String name = books[n];
+      String provider = n < providers.size() ? providers[n] : String();
+
+      if ( provider.empty() || provider == NATIVE_ADB_PROVIDER_NAME )
+      {
+         const String newName = getNewName(name);
+         if ( !newName.empty() )
+         {
+            name = newName;
+            provider = SQLITE_ADB_PROVIDER_NAME;
+         }
+      }
+
+      // Different old names could correspond to the same book.
+      bool duplicate = false;
+      for ( size_t m = 0; m < booksNew.size(); m++ )
+      {
+         if ( booksNew[m] == name && providersNew[m] == provider )
+         {
+            duplicate = true;
+            break;
+         }
+      }
+
+      if ( !duplicate )
+      {
+         booksNew.push_back(name);
+         providersNew.push_back(provider);
+      }
+   }
+
+   books = booksNew;
+   providers = providersNew;
 }

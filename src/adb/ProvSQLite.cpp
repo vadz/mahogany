@@ -46,6 +46,7 @@
 #include "adb/AdbDataProvider.h"
 #include "adb/AdbEntry.h"
 #include "adb/AdbSQLiteStore.h"
+#include "adb/ProvSQLite.h"
 
 #include "pointers.h"
 
@@ -874,3 +875,12 @@ String SQLiteDataProvider::DebugDump() const
 }
 
 #endif // DEBUG
+
+// ----------------------------------------------------------------------------
+// public functions
+// ----------------------------------------------------------------------------
+
+std::shared_ptr<AdbSQLiteStore> GetSQLiteAdbStore()
+{
+   return GetDefaultStore(true);
+}

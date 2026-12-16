@@ -72,6 +72,7 @@
 
 // our public interface
 #include "adb/AdbFrame.h"
+#include "adb/AdbMigrate.h"
 
 #include <vector>
 
@@ -764,6 +765,8 @@ public:
   void ExportAdb();
     // ask the user for filename and import the ADB from this file
   bool ImportAdb();
+    // import all the old .adb books into the local database
+  void ImportOldAdbs();
 
     // create a vCard from the current entry
   void ExportVCardEntry();
@@ -1200,6 +1203,11 @@ void ShowAdbFrame(wxFrame *parent)
   new wxAdbEditFrame(parent);
 
   mApplication->GetProfile()->writeEntry(MP_SHOWADBEDITOR, true);
+}
+
+bool IsAdbFrameShown()
+{
+  return wxAdbEditFrame::IsEditorShown();
 }
 
 void AddBookToAdbEditor(const String& adbname, const String& provname)
@@ -2007,6 +2015,10 @@ void wxAdbEditFrame::OnMenuCommand(wxCommandEvent& event)
       ImportAdb();
       break;
 
+    case WXMENU_ADBBOOK_IMPORT_OLD:
+      ImportOldAdbs();
+      break;
+
     case WXMENU_ADBBOOK_EXPORT:
       ExportAdb();
       break;
@@ -2278,6 +2290,58 @@ bool wxAdbEditFrame::ImportAdb()
   }
 
   return ok;
+}
+
+void wxAdbEditFrame::ImportOldAdbs()
+{
+  // select the root, which remains valid after recreating the tree below:
+  // this also saves the changes to the entry being currently edited, if any
+  const wxTreeItemId idOldSel = m_treeAdb->GetSelection();
+  m_treeAdb->SelectItem(m_root->GetId());
+  m_notebook->ChangeData(nullptr);
+  m_current = m_root;
+
+  // the import reads the books from disk, so save all changes to them first
+  bool ok = true;
+  size_t nCount = m_root->GetChildrenCount();
+  for ( size_t n = 0; n < nCount; n++ ) {
+    AdbTreeBook *book = (AdbTreeBook *)m_root->GetChild(n);
+    if ( !book->Flush() ) {
+      wxLogError(_("Failed to save the address book '%s'."), book->GetName());
+      ok = false;
+      break;
+    }
+  }
+
+  if ( ok ) {
+    // the import uses the list of books from the config, so update it too
+    SaveSettings();
+
+    ok = AdbMigrateBooks(this, true /* from editor */);
+  }
+
+  if ( !ok ) {
+    if ( idOldSel.IsOk() )
+      m_treeAdb->SelectItem(idOldSel);
+
+    return;
+  }
+
+  // reload the list of books, which was updated by the import, and recreate
+  // all of them, as the old books were replaced with the new ones
+  m_astrAdb.clear();
+  m_astrProviders.clear();
+
+  wxConfigBase *conf = wxConfigBase::Get();
+  if ( conf ) {
+    conf->SetPath(GetAdbEditorConfigPath());
+    RestoreArray(conf, m_astrAdb, aszConfigNames[ConfigName_AddressBooks]);
+    RestoreArray(conf, m_astrProviders,
+                 aszConfigNames[ConfigName_AddressBookProviders]);
+  }
+
+  m_root->Refresh(*m_treeAdb);
+  m_treeAdb->Expand(m_root->GetId());
 }
 
 void wxAdbEditFrame::ExportVCardEntry()
