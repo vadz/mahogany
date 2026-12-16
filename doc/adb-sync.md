@@ -451,18 +451,30 @@ For each entry:
 - An entry whose full name contains `/` was stored by the old code in a
   subgroup named after the part of the name before the slash. If the group
   path ends with the components of the full name before the last slash, they
-  are removed from it.
+  are removed from it. The nick name, which was the part after the last
+  slash, is kept, as the names of the entries can't contain slashes.
 - For the autocollect book, the addresses which match `MP_AUTOCOLLECT_IGNORE`
   (`*noreply*@*` by default) or look automatically generated, if
   `MP_AUTOCOLLECT_IGNORE_GENERATED` is on, are removed from the entry, as they
   would not have been collected with the current options. If no addresses
   remain, the entry is skipped. The number of removed addresses and skipped
   entries is logged at the end of the import.
-- If an entry with the same primary e-mail address already exists in the
-  target book, the entry is merged into it: empty fields are filled, other
-  e-mail addresses and folders are added, and the earliest `created` is
-  kept. This makes running the import on several machines safe: entries
-  already uploaded from another machine are not duplicated.
+- If an entry having the primary e-mail address of the imported entry (as
+  either its primary or additional address), or, failing that, an entry
+  with the same name in the same group, already exists in the target book,
+  the entry is merged into it: empty fields are filled, other e-mail
+  addresses and folders are added, and the earliest `created` is kept. This
+  makes running the import on several machines safe: entries already
+  uploaded from another machine are not duplicated. It also merges the
+  entries for the same address collected in different folders, which were
+  in different groups of the autocollect book. Entries with the same
+  address are only merged if both or neither of them have expand priority
+  of -1, as otherwise merging them would hide the addresses of the entry
+  used for expansion, or make the addresses the user excluded from it used
+  again.
+- The imported entries get new UUIDs. Their `created` time is only known for
+  the autocollected entries, as described above, and their `modified` time
+  is unknown, so it remains NULL.
 
 The `.adb` files are not modified, and the options referring to them, e.g.
 `MP_AUTOCOLLECT_ADB`, are changed to refer to the new books only after the

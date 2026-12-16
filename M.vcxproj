@@ -536,6 +536,7 @@
     <ClCompile Include="src\adb\AdbFrame.cpp" />
     <ClCompile Include="src\adb\AdbImport.cpp" />
     <ClCompile Include="src\adb\AdbManager.cpp" />
+    <ClCompile Include="src\adb\AdbMigrate.cpp" />
     <ClCompile Include="src\adb\AdbModule.cpp" />
     <ClCompile Include="src\adb\AdbProvider.cpp" />
     <ClCompile Include="src\adb\AdbSQLiteStore.cpp" />

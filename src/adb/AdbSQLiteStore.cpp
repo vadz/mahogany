@@ -1464,6 +1464,42 @@ AdbSQLiteStore::FindEntriesByField(Id book,
    return ids;
 }
 
+std::vector<AdbSQLiteStore::Id>
+AdbSQLiteStore::FindEntriesByEMail(Id book, const String& email) const
+{
+   std::vector<Id> ids;
+
+   // Use 2 separate queries, as for Lookup(), to allow using the indices.
+   {
+      Statement stmt(*this,
+                     "SELECT id FROM entries "
+                     "WHERE +book_id = ? AND deleted = 0 "
+                     "AND email = ? COLLATE NOCASE "
+                     "ORDER BY id");
+      stmt.BindInt(1, book).BindText(2, email);
+      while ( stmt.Next() )
+         ids.push_back(stmt.GetInt(0));
+   }
+
+   {
+      Statement stmt(*this,
+                     "SELECT DISTINCT entries.id FROM emails "
+                     "JOIN entries ON entries.id = emails.entry_id "
+                     "WHERE +entries.book_id = ? AND entries.deleted = 0 "
+                     "AND emails.email = ? COLLATE NOCASE "
+                     "ORDER BY entries.id");
+      stmt.BindInt(1, book).BindText(2, email);
+      while ( stmt.Next() )
+      {
+         const Id id = stmt.GetInt(0);
+         if ( std::find(ids.begin(), ids.end(), id) == ids.end() )
+            ids.push_back(id);
+      }
+   }
+
+   return ids;
+}
+
 std::vector<String> AdbSQLiteStore::GetAllGroupPaths(Id book) const
 {
    std::set<String> paths;

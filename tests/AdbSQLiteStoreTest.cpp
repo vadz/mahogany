@@ -10,53 +10,15 @@
 
 #include "MTests.h"
 
-#include "adb/AdbSQLiteStore.h"
+#include "TempDatabase.h"
 
 #include <wx/file.h>
-#include <wx/filename.h>
 #include <wx/log.h>
 
 #include <sqlite3.h>
 
 namespace
 {
-
-// Temporary database file, removed when the object is destroyed.
-class TempDatabase
-{
-public:
-   TempDatabase()
-      : m_path(wxFileName::CreateTempFileName("mtests-adb"))
-   {
-      REQUIRE( !m_path.empty() );
-
-      // Remove the empty file created by CreateTempFileName(), we want to
-      // check that the database is created if it doesn't exist.
-      wxRemoveFile(m_path);
-   }
-
-   ~TempDatabase()
-   {
-      for ( const char* suffix : { "", "-wal", "-shm" } )
-      {
-         const String path = m_path + suffix;
-         if ( wxFileExists(path) )
-            wxRemoveFile(path);
-      }
-   }
-
-   const String& GetPath() const { return m_path; }
-
-   std::shared_ptr<AdbSQLiteStore> Open() const
-   {
-      auto store = AdbSQLiteStore::Open(m_path);
-      REQUIRE( store );
-      return store;
-   }
-
-private:
-   const String m_path;
-};
 
 // Create entry data with the given name and some other fields.
 AdbEntryData MakeEntry(const String& name, const String& path = String())

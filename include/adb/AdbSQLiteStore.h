@@ -256,6 +256,18 @@ public:
                                       AdbField field,
                                       const String& value) const;
 
+   /**
+      Return the entries with the given e-mail address.
+
+      The address is compared case-insensitively, but only for ASCII letters,
+      with both the primary and the additional addresses of the entries. The
+      entries for which it is the primary address come first.
+
+      Unlike Lookup(), this returns the entries with AdbField_ExpandPriority
+      of -1 too.
+    */
+   std::vector<Id> FindEntriesByEMail(Id book, const String& email) const;
+
    /// Return the paths of all non-empty groups in the book, at any depth,
    /// sorted as by SortPathsForLookup().
    std::vector<String> GetAllGroupPaths(Id book) const;

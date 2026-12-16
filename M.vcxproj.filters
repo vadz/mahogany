@@ -393,6 +393,9 @@
     <ClCompile Include="src\adb\AdbManager.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\AdbMigrate.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbModule.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
