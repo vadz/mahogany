@@ -422,6 +422,42 @@ static void IndexLookup(ArrayAdbEntries& aEntries,
   }
 }
 
+// does the same thing as GroupLookup() for the books implementing Lookup()
+static void BookLookup(ArrayAdbEntries& aEntries,
+                       ArrayAdbEntries *aMoreEntries,
+                       AdbBook *book,
+                       const String& path,
+                       const String& what,
+                       int where,
+                       int how,
+                       ArrayAdbGroups *aGroups,
+                       const wxSortedArrayString& entriesToIgnore)
+{
+  if ( aGroups && path.empty() ) {
+    if ( book->GetName().Lower().Matches(what.Lower() + _T('*')) ) {
+      book->IncRef();
+      aGroups->push_back(book);
+    }
+  }
+
+  std::vector<AdbLookupResult> results;
+  book->Lookup(what, where, how, path, results, aGroups);
+
+  for ( const auto& r : results ) {
+    if ( !entriesToIgnore.empty() &&
+          entriesToIgnore.Index(r.entry->GetDescription()) != wxNOT_FOUND ) {
+      r.entry->DecRef();
+      continue;
+    }
+
+    // see the comment in GroupLookup()
+    if ( r.match == AdbLookup_NickName || !aMoreEntries )
+      aEntries.push_back(r.entry);
+    else
+      aMoreEntries->push_back(r.entry);
+  }
+}
+
 // ----------------------------------------------------------------------------
 // global functions
 // ----------------------------------------------------------------------------
@@ -572,10 +608,16 @@ AdbLookupForEntriesOrGroups(ArrayAdbEntries& aEntries,
   std::vector<const AdbLookupIndex *> indices;
   indices.reserve(paBooks->size());
   for ( AdbBook *book : *paBooks ) {
-    const AdbLookupIndex *index = useIndex ? book->GetLookupIndex() : nullptr;
-    if ( index ) {
-      for ( const auto& desc : index->GetEntriesToIgnore() )
-        entriesToIgnore.Add(desc);
+    const AdbLookupIndex *index = nullptr;
+    if ( book->HasLookup() ) {
+      book->GetEntriesToIgnore(entriesToIgnore);
+    }
+    else if ( useIndex ) {
+      index = book->GetLookupIndex();
+      if ( index ) {
+        for ( const auto& desc : index->GetEntriesToIgnore() )
+          entriesToIgnore.Add(desc);
+      }
     }
 
     indices.push_back(index);
@@ -584,7 +626,11 @@ AdbLookupForEntriesOrGroups(ArrayAdbEntries& aEntries,
   size_t nBookCount = paBooks->size();
   for ( size_t nBook = 0; nBook < nBookCount; nBook++ ) {
     AdbBook *book = (*paBooks)[nBook];
-    if ( const AdbLookupIndex *index = indices[nBook] ) {
+    if ( book->HasLookup() ) {
+      BookLookup(aEntries, aMoreEntries, book, String(), what, where, how,
+                 aGroups, entriesToIgnore);
+    }
+    else if ( const AdbLookupIndex *index = indices[nBook] ) {
       IndexLookup(aEntries, aMoreEntries, book, *index, what, where, how,
                   aGroups, entriesToIgnore);
     }
@@ -616,8 +662,30 @@ bool AdbLookup(ArrayAdbEntries& aEntries,
                                          &books);
    }
 
-   // look just in this group
-   GroupLookup(aEntries, nullptr, group, what, where, how);
+   // find the book containing this group and the path of the group in it
+   String path;
+   AdbEntryGroup *top = group;
+   for ( ;; ) {
+      AdbEntryGroup *parent = static_cast<AdbElement *>(top)->GetGroup();
+      if ( !parent )
+         break;
+
+      path = path.empty() ? top->GetName() : top->GetName() + '/' + path;
+      top = parent;
+   }
+
+   AdbBook * const book = static_cast<AdbBook *>(top);
+   if ( book->HasLookup() ) {
+      wxSortedArrayString entriesToIgnore;
+      book->GetEntriesToIgnore(entriesToIgnore);
+
+      BookLookup(aEntries, nullptr, book, path, what, where, how,
+                 nullptr, entriesToIgnore);
+   }
+   else {
+      // look just in this group
+      GroupLookup(aEntries, nullptr, group, what, where, how);
+   }
 
    return !aEntries.empty();
 }

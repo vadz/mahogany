@@ -47,7 +47,10 @@
 #include "adb/AdbEntry.h"
 #include "adb/AdbSQLiteStore.h"
 
+#include "pointers.h"
+
 #include <algorithm>
+#include <map>
 #include <set>
 
 // ----------------------------------------------------------------------------
@@ -259,12 +262,14 @@ public:
    bool IsLocal() const override { return true; }
    bool IsReadOnly() const override { return false; }
 
-   unsigned long GetGeneration() const override
-   {
-      // As both generations only grow, their sum changes whenever either of
-      // them does.
-      return m_store->GetGeneration() + m_emptyGroupsGeneration;
-   }
+   bool HasLookup() const override { return true; }
+   void Lookup(const String& what,
+               int where,
+               int how,
+               const String& path,
+               std::vector<AdbLookupResult>& results,
+               std::vector<AdbEntryGroup *> *groups) override;
+   void GetEntriesToIgnore(wxSortedArrayString& descs) override;
 
    MOBJECT_DEBUG(SQLiteBook)
 
@@ -281,9 +286,25 @@ private:
 
    // Paths of the groups created during this session, which may be empty.
    std::set<String> m_emptyGroups;
-   unsigned long m_emptyGroupsGeneration = 0;
 
    GCC_DTOR_WARN_OFF
+};
+
+// Helper creating group objects for the given paths in the book, reusing
+// them for the same paths.
+class SQLiteGroupsCache
+{
+public:
+   explicit SQLiteGroupsCache(SQLiteBook& book) : m_book(book) { }
+
+   // Return the group with the given path, the returned pointer must not be
+   // DecRef()'d.
+   AdbEntryGroup *Get(const String& path);
+
+private:
+   SQLiteBook& m_book;
+
+   std::map<String, RefCounter<AdbEntryGroup>> m_groups;
 };
 
 // Our AdbDataProvider implementation.
@@ -531,8 +552,7 @@ bool SQLiteEntry::Save()
 
 void SQLiteBook::AddEmptyGroup(const String& path)
 {
-   if ( m_emptyGroups.insert(path).second )
-      m_emptyGroupsGeneration++;
+   m_emptyGroups.insert(path);
 }
 
 void SQLiteBook::RemoveEmptyGroups(const String& path)
@@ -543,7 +563,6 @@ void SQLiteBook::RemoveEmptyGroups(const String& path)
       if ( *it == path || it->StartsWith(prefix) )
       {
          it = m_emptyGroups.erase(it);
-         m_emptyGroupsGeneration++;
       }
       else
       {
@@ -614,6 +633,114 @@ String SQLiteBook::GetDescription() const
 size_t SQLiteBook::GetNumberOfEntries() const
 {
    return m_store->GetEntryCount(m_id);
+}
+
+void SQLiteBook::Lookup(const String& what,
+                        int where,
+                        int how,
+                        const String& path,
+                        std::vector<AdbLookupResult>& results,
+                        std::vector<AdbEntryGroup *> *groups)
+{
+   SQLiteGroupsCache groupsCache(*this);
+
+   for ( const auto& m : m_store->Lookup(m_id, path, what, where, how) )
+   {
+      const auto data = m_store->LoadEntry(m.id);
+      if ( !data )
+         continue;
+
+      results.push_back({new SQLiteEntry(groupsCache.Get(m.path),
+                                         *this,
+                                         m.id,
+                                         *data),
+                         m.match});
+   }
+
+   if ( !groups )
+      return;
+
+   // Add the groups existing only in memory, and all their parents, to the
+   // groups existing in the database.
+   std::set<String> allPaths;
+   for ( const auto& p : m_store->GetAllGroupPaths(m_id) )
+      allPaths.insert(p);
+
+   for ( String p : m_emptyGroups )
+   {
+      while ( allPaths.insert(p).second )
+      {
+         const size_t pos = p.rfind('/');
+         if ( pos == String::npos )
+            break;
+
+         p.erase(pos);
+      }
+   }
+
+   std::vector<String> paths(allPaths.begin(), allPaths.end());
+   AdbSQLiteStore::SortPathsForLookup(paths);
+
+   const String prefix = path.empty() ? String() : path + '/';
+   const String nameMatch = what.Lower() + '*';
+   for ( const auto& p : paths )
+   {
+      if ( !p.StartsWith(prefix) )
+         continue;
+
+      if ( !p.AfterLast('/').Lower().Matches(nameMatch) )
+         continue;
+
+      AdbEntryGroup * const group = groupsCache.Get(p);
+      group->IncRef();
+      groups->push_back(group);
+   }
+}
+
+void SQLiteBook::GetEntriesToIgnore(wxSortedArrayString& descs)
+{
+   SQLiteGroupsCache groupsCache(*this);
+
+   const auto ids = m_store->FindHiddenEntries(m_id);
+   for ( const auto id : ids )
+   {
+      const auto data = m_store->LoadEntry(id);
+      if ( !data )
+         continue;
+
+      RefCounter<AdbEntry> entry(new SQLiteEntry(groupsCache.Get(data->path),
+                                                 *this,
+                                                 id,
+                                                 *data));
+      descs.Add(entry->GetDescription());
+   }
+}
+
+// ----------------------------------------------------------------------------
+// SQLiteGroupsCache
+// ----------------------------------------------------------------------------
+
+AdbEntryGroup *SQLiteGroupsCache::Get(const String& path)
+{
+   if ( path.empty() )
+      return &m_book;
+
+   // Notice that the reference remains valid even if the recursive call
+   // below inserts more elements into the map.
+   auto& group = m_groups[path];
+   if ( !group )
+   {
+      const size_t pos = path.rfind('/');
+
+      AdbEntryGroup * const
+         parent = Get(pos == String::npos ? String() : path.substr(0, pos));
+
+      const String name = pos == String::npos ? path : path.substr(pos + 1);
+
+      group.attach(new SQLiteEntryGroup(parent, m_book, name, path));
+   }
+
+   return group.get();
 }
 
 // ----------------------------------------------------------------------------
