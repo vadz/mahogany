@@ -203,6 +203,9 @@ void SQLiteLower(sqlite3_context* context, int argc, sqlite3_value** argv)
 
 } // anonymous namespace
 
+// SQL expression for the current time, as stored in the database.
+#define SQL_NOW "CAST(strftime('%s', 'now') AS INTEGER)"
+
 // ----------------------------------------------------------------------------
 // AdbSQLiteStore::Statement
 // ----------------------------------------------------------------------------
@@ -319,6 +322,11 @@ public:
    long long GetInt(int col) const
    {
       return sqlite3_column_int64(m_stmt, col);
+   }
+
+   bool IsNull(int col) const
+   {
+      return sqlite3_column_type(m_stmt, col) == SQLITE_NULL;
    }
 
    std::optional<time_t> GetTime(int col) const
@@ -803,7 +811,8 @@ bool AdbSQLiteStore::DeleteGroup(Id book, const String& path)
    "book_id = ?1 AND (path = ?2 OR (path >= ?3 AND path < ?4))"
 
    static const std::string
-      sqlMarkDeleted = "UPDATE entries SET deleted = 1, dirty = 1, " +
+      sqlMarkDeleted = "UPDATE entries SET deleted = 1, dirty = 1, "
+                       "modified = " SQL_NOW ", " +
                        JoinFieldColumns("", " = ''") +
                        " WHERE deleted = 0 AND " WHERE_IN_GROUP;
 
@@ -1094,7 +1103,8 @@ bool AdbSQLiteStore::UpdateEntry(Id entry, const AdbEntryData& data)
 bool AdbSQLiteStore::DeleteEntry(Id entry)
 {
    static const std::string
-      sqlMarkDeleted = "UPDATE entries SET deleted = 1, dirty = 1, " +
+      sqlMarkDeleted = "UPDATE entries SET deleted = 1, dirty = 1, "
+                       "modified = " SQL_NOW ", " +
                        JoinFieldColumns("", " = ''") +
                        " WHERE deleted = 0 AND id = ?1";
 
@@ -1527,6 +1537,191 @@ std::vector<String> AdbSQLiteStore::GetAllGroupPaths(Id book) const
 
    return result;
 }
+
+// ----------------------------------------------------------------------------
+// synchronization
+// ----------------------------------------------------------------------------
+
+std::optional<AdbSQLiteStore::BookSyncState>
+AdbSQLiteStore::GetBookSyncState(Id book) const
+{
+   Statement stmt(*this,
+                  "SELECT server_folder, uid_validity, last_uid "
+                  "FROM books WHERE id = ?");
+   stmt.BindInt(1, book);
+   if ( !stmt.Next() )
+   {
+      if ( stmt.IsOk() )
+         wxLogError(_("Address book %lld doesn't exist."), book);
+
+      return std::nullopt;
+   }
+
+   BookSyncState state;
+   state.serverFolder = stmt.GetText(0);
+   state.uidValidity = stmt.GetInt(1);
+   state.lastUid = stmt.GetInt(2);
+
+   return state;
+}
+
+bool AdbSQLiteStore::SetBookSyncState(Id book, const BookSyncState& state)
+{
+   Statement stmt(*this,
+                  "UPDATE books SET server_folder = NULLIF(?, ''), "
+                  "uid_validity = ?, last_uid = ? WHERE id = ?");
+   stmt.BindText(1, state.serverFolder)
+       .BindInt(2, state.uidValidity)
+       .BindInt(3, state.lastUid)
+       .BindInt(4, book);
+
+   return stmt.Exec();
+}
+
+namespace
+{
+
+// Columns used to fill SyncEntry by ReadSyncEntry().
+#define SYNC_ENTRY_COLUMNS "id, uuid, server_uid, modified, dirty, deleted"
+
+} // anonymous namespace
+
+/* static */
+AdbSQLiteStore::SyncEntry AdbSQLiteStore::ReadSyncEntry(const Statement& stmt)
+{
+   SyncEntry entry;
+   entry.id = stmt.GetInt(0);
+   entry.uuid = stmt.GetText(1);
+   if ( !stmt.IsNull(2) )
+      entry.serverUid = stmt.GetInt(2);
+   entry.modified = stmt.GetTime(3);
+   entry.dirty = stmt.GetInt(4) != 0;
+   entry.deleted = stmt.GetInt(5) != 0;
+
+   return entry;
+}
+
+std::vector<AdbSQLiteStore::SyncEntry>
+AdbSQLiteStore::GetSyncEntries(Id book) const
+{
+   std::vector<SyncEntry> entries;
+
+   Statement stmt(*this,
+                  "SELECT " SYNC_ENTRY_COLUMNS " FROM entries "
+                  "WHERE book_id = ? ORDER BY id");
+   stmt.BindInt(1, book);
+   while ( stmt.Next() )
+      entries.push_back(ReadSyncEntry(stmt));
+
+   return entries;
+}
+
+std::optional<AdbSQLiteStore::SyncEntry>
+AdbSQLiteStore::FindSyncEntry(Id book, const String& uuid) const
+{
+   Statement stmt(*this,
+                  "SELECT " SYNC_ENTRY_COLUMNS " FROM entries "
+                  "WHERE book_id = ? AND uuid = ?");
+   stmt.BindInt(1, book).BindText(2, uuid);
+   if ( !stmt.Next() )
+      return std::nullopt;
+
+   return ReadSyncEntry(stmt);
+}
+
+#undef SYNC_ENTRY_COLUMNS
+
+bool AdbSQLiteStore::SetServerUid(Id entry, ServerUid uid)
+{
+   Statement stmt(*this, "UPDATE entries SET server_uid = ? WHERE id = ?");
+   stmt.BindInt(1, uid).BindInt(2, entry);
+
+   return stmt.Exec();
+}
+
+bool AdbSQLiteStore::MarkEntryUploaded(Id entry)
+{
+   Statement stmt(*this,
+                  "UPDATE entries SET server_uid = ?, dirty = 0 WHERE id = ?");
+   stmt.BindInt(1, UNKNOWN_SERVER_UID).BindInt(2, entry);
+
+   return stmt.Exec();
+}
+
+std::optional<AdbSQLiteStore::Id>
+AdbSQLiteStore::StoreServerEntry(Id book,
+                                 const AdbEntryData& data,
+                                 ServerUid uid)
+{
+   Transaction transaction(*this);
+
+   std::optional<Id> entry;
+
+   const auto existing = FindSyncEntry(book, data.meta.id);
+   if ( existing && !existing->deleted )
+   {
+      if ( UpdateEntry(existing->id, data) )
+         entry = existing->id;
+   }
+   else
+   {
+      // UpdateEntry() doesn't work for the tombstones and resurrecting them
+      // could conflict with another entry with the same name in the same
+      // group, so just remove the tombstone and add a new entry.
+      if ( !existing || PurgeEntry(existing->id) )
+         entry = AddEntry(book, data);
+   }
+
+   if ( !entry )
+      return std::nullopt;
+
+   Statement stmt(*this,
+                  "UPDATE entries SET server_uid = ?, dirty = 0 WHERE id = ?");
+   stmt.BindInt(1, uid).BindInt(2, *entry);
+   if ( !stmt.Exec() )
+      return std::nullopt;
+
+   if ( !transaction.Commit() )
+      return std::nullopt;
+
+   return entry;
+}
+
+bool AdbSQLiteStore::PurgeEntry(Id entry)
+{
+   Transaction transaction(*this);
+
+   for ( const char* sql : { "DELETE FROM emails WHERE entry_id = ?",
+                             "DELETE FROM entry_folders WHERE entry_id = ?",
+                             "DELETE FROM entries WHERE id = ?" } )
+   {
+      Statement stmt(*this, sql);
+      stmt.BindInt(1, entry);
+      if ( !stmt.Exec() )
+         return false;
+   }
+
+   if ( !transaction.Commit() )
+      return false;
+
+   OnChange();
+
+   return true;
+}
+
+bool AdbSQLiteStore::ForgetServerUids(Id book)
+{
+   Statement stmt(*this,
+                  "UPDATE entries SET server_uid = ? "
+                  "WHERE book_id = ? AND server_uid IS NOT NULL");
+   stmt.BindInt(1, UNKNOWN_SERVER_UID).BindInt(2, book);
+
+   return stmt.Exec();
+}
+
+// ----------------------------------------------------------------------------
+// helpers
+// ----------------------------------------------------------------------------
 
 bool
 AdbSQLiteStore::DeleteEntriesWhere(const char* sqlDeleteRows,

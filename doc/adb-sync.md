@@ -43,7 +43,7 @@ There are three parts:
    server as a separate message containing a vCard 4.0 object.
 
 3. **Import**: a one-time conversion of the existing `.adb` files to the local
-   store, available as "Tools|Upload address books...".
+   store, available as "Book|Import old address books..." in the ADB editor.
 
 SQLite is built from the amalgamated sources in the `lib/sqlite3` submodule,
 with its symbols hidden, so that it doesn't conflict with the system SQLite
@@ -91,7 +91,9 @@ CREATE TABLE entries (
     -- ... (one column per remaining AdbField) ...
     -- Synchronization state.
     server_uid      INTEGER,                -- UID of the message with the
-                                            -- current version, NULL if none
+                                            -- current version, 0 if not
+                                            -- known yet, NULL if never
+                                            -- uploaded
     dirty           INTEGER NOT NULL DEFAULT 1, -- changed since last upload
     deleted         INTEGER NOT NULL DEFAULT 0, -- tombstone, see below
     UNIQUE (book_id, uuid)
@@ -212,12 +214,19 @@ FTS5 must be enabled when compiling SQLite (`SQLITE_ENABLE_FTS5`).
 ### Deletions
 
 Deleting an entry which was already uploaded (i.e. has a non-NULL
-`server_uid`) doesn't remove its row, but sets `deleted` to 1 and clears all
-its other data. The row is removed after the deletion is propagated to the
-server. Entries with `deleted` set are invisible through the `AdbEntryGroup`
-interface.
+`server_uid`) doesn't remove its row, but sets `deleted` to 1, sets
+`modified` to the deletion time and clears all its other data. The row is
+removed after the deletion is propagated to the server. Entries with
+`deleted` set are invisible through the `AdbEntryGroup` interface.
 
 Deleting an entry which was never uploaded removes its row immediately.
+
+`server_uid` is 0 for the entries which were uploaded, but whose message UID
+is not known yet: the push doesn't learn the UIDs of the messages it appends,
+only the following pull does (see below). Using 0, which is never a valid
+UID, rather than NULL for them ensures that such entries still become
+tombstones when they are deleted, even if the pull fails, as otherwise the
+next pull would find their message and restore them.
 
 
 ## Server format
@@ -236,9 +245,7 @@ Each entry is stored as a message:
 From: Mahogany <mahogany@localhost>
 Subject: Jean-Luc Picard
 Date: Tue, 09 Dec 2026 20:27:26 +0100
-Message-ID: <01a25cdc-29d1-70ef-95fd-2dd52580ffdb.1796854262@mahogany>
-X-Mahogany-Entry: 01a25cdc-29d1-70ef-95fd-2dd52580ffdb
-X-Mahogany-Rev: 20261209T192726Z
+Message-ID: <01a25cdc-29d1-70ef-95fd-2dd52580ffdb.20261209T192726Z@mahogany>
 MIME-Version: 1.0
 Content-Type: text/vcard; charset=utf-8
 Content-Transfer-Encoding: quoted-printable
@@ -251,10 +258,16 @@ END:VCARD
 ```
 
 The `Subject` makes the folder readable in any mail client. The
-`X-Mahogany-Entry` and `X-Mahogany-Rev` headers duplicate the vCard `UID` and
-`REV` properties, so that synchronization can decide what to do with a
-message by fetching just its headers. Quoted-printable encoding keeps the
+`Message-ID` contains the entry ID and its revision, i.e. the vCard `UID`
+and `REV` properties, so that synchronization can decide what to do with a
+message by fetching just its envelope, which `MailFolder` already does in
+batches, without fetching the message itself. Servers and other clients
+don't change the `Message-ID`, unlike custom headers, which may not be
+preserved when the messages are copied. Quoted-printable encoding keeps the
 message 7-bit while leaving it mostly readable.
+
+The revision is the `modified` time of the entry, so all clients agree on
+which version of the entry is the newest.
 
 ### vCard mapping
 
@@ -340,18 +353,25 @@ the log window and the info bar, and not as errors.
 ### Pull
 
 1. Open the folder. If its `UIDVALIDITY` differs from the stored
-   `uid_validity`, forget all `server_uid` values and `last_uid`: this is
-   handled like the first synchronization, and the entries are matched by
-   their `X-Mahogany-Entry` header.
+   `uid_validity`, forget `last_uid` and set all non-NULL `server_uid` values
+   to 0, as the UIDs are not known any more: this is handled like the first
+   synchronization, and the entries are matched by the ID in the
+   `Message-ID` of their messages.
 
-2. Fetch the `X-Mahogany-Entry` and `X-Mahogany-Rev` headers of all messages
-   with UIDs greater than `last_uid`. For each message:
+2. Fetch the envelopes of all messages with UIDs greater than `last_uid` and
+   get the entry ID and revision from their `Message-ID`. Messages with a
+   `Message-ID` not in this format are ignored. For each message:
 
    - If there is no local entry with this ID, fetch the message and add the
      entry.
    - If the local entry has the same `REV` and isn't dirty, this is the
      message we uploaded ourselves (see "Push" below): just record its UID in
      `server_uid`.
+   - If the local entry is a tombstone, its `modified` time is the time of
+     its deletion and is compared with the message `REV` as for the other
+     entries: if the message is newer, the entry is restored, otherwise its
+     UID is recorded in `server_uid` and the message is deleted by the push,
+     as for any tombstone.
    - If the message `REV` is newer than the local one, fetch the message and
      replace the local entry, clearing `dirty`. If the local entry was dirty,
      i.e. its local changes are lost, log it.
@@ -369,8 +389,8 @@ the log window and the info bar, and not as errors.
 
 3. Get the list of all UIDs in the folder (`UID SEARCH ALL`, or `VANISHED`
    with QRESYNC if the server supports it). Local entries which are not dirty
-   and whose `server_uid` is no longer present were deleted on another
-   machine: delete them locally.
+   and whose `server_uid` is known (i.e. not 0) and no longer present were
+   deleted on another machine: delete them locally.
 
 4. Expunge the messages marked as deleted and update `last_uid`.
 
@@ -384,9 +404,12 @@ message with its old UID was deleted.
    the folder. Its UID is not needed: the following pull finds this message
    and records its UID, as described above. This avoids depending on the
    UIDPLUS extension, which `MailFolder::AppendMessage()` doesn't support.
-   Then mark the message with the previous `server_uid`, if any, as deleted.
+   Then mark the message with the previous `server_uid`, if known, as
+   deleted, clear `dirty` and set `server_uid` to 0.
 
-2. For each tombstone, mark its message as deleted and remove the row.
+2. For each tombstone whose `server_uid` is known, mark its message as
+   deleted and remove the row. The tombstones with `server_uid` 0 are kept
+   until a pull finds their message and records its UID.
 
 3. Expunge the messages marked as deleted.
 

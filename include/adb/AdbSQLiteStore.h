@@ -274,6 +274,125 @@ public:
 
    //@}
 
+   /**
+      @name Synchronization
+
+      These functions are only used by the synchronization code, see the
+      "Synchronization" section of doc/adb-sync.md. Unlike all the other
+      functions, they deal with the deleted entries (tombstones) too.
+    */
+   //@{
+
+   /// Type of the UIDs of the messages on the server.
+   using ServerUid = unsigned long;
+
+   /**
+      Server UID of the entries uploaded to the server whose message UID is
+      not known yet.
+
+      The real UIDs are never 0, so this can't be confused with them.
+    */
+   static constexpr ServerUid UNKNOWN_SERVER_UID = 0;
+
+   /// Synchronization state of a book.
+   struct BookSyncState
+   {
+      /// Name of the Mahogany folder used for the book, empty if none.
+      String serverFolder;
+
+      /// UIDVALIDITY of the folder when the book was last synchronized.
+      ServerUid uidValidity = 0;
+
+      /// The highest UID of the messages in the folder already seen.
+      ServerUid lastUid = 0;
+
+      bool operator==(const BookSyncState&) const = default;
+   };
+
+   /// Return the synchronization state of the book.
+   std::optional<BookSyncState> GetBookSyncState(Id book) const;
+
+   /// Change the synchronization state of the book.
+   bool SetBookSyncState(Id book, const BookSyncState& state);
+
+   /// Synchronization state of an entry.
+   struct SyncEntry
+   {
+      Id id = 0;
+
+      /// AdbEntryMetadata::id of the entry.
+      String uuid;
+
+      /**
+         UID of the message containing the current version of the entry.
+
+         This is UNKNOWN_SERVER_UID if the entry was uploaded but the UID of
+         its message is not known yet and empty if it was never uploaded.
+       */
+      std::optional<ServerUid> serverUid;
+
+      /// Time of the last modification or of the deletion of the entry.
+      std::optional<time_t> modified;
+
+      /// True if the entry was changed since it was last uploaded.
+      bool dirty = false;
+
+      /// True if the entry was deleted, i.e. this is a tombstone.
+      bool deleted = false;
+   };
+
+   /// Return the synchronization state of all entries of the book.
+   std::vector<SyncEntry> GetSyncEntries(Id book) const;
+
+   /// Find the entry, which may be deleted, with the given unique id.
+   std::optional<SyncEntry> FindSyncEntry(Id book, const String& uuid) const;
+
+   /// Record the UID of the message containing the entry on the server.
+   bool SetServerUid(Id entry, ServerUid uid);
+
+   /**
+      Mark the entry as uploaded to the server.
+
+      This clears its dirty flag and sets its server UID to
+      UNKNOWN_SERVER_UID, as the UID of the new message is not known yet.
+    */
+   bool MarkEntryUploaded(Id entry);
+
+   /**
+      Store the entry received from the server.
+
+      If an entry, even a deleted one, with the same unique id exists, it is
+      replaced, otherwise a new entry is added. In either case, the entry is
+      not dirty and its metadata is preserved.
+
+      This fails if another entry with the same name exists in the same
+      group, as AddEntry() does.
+
+      @return the id of the entry, which is different from the id of the
+         existing entry if it was deleted
+    */
+   std::optional<Id> StoreServerEntry(Id book,
+                                      const AdbEntryData& data,
+                                      ServerUid uid);
+
+   /**
+      Remove the entry completely, without leaving a tombstone.
+
+      This is used for the entries deleted on the server and for the
+      tombstones after propagating their deletion to the server.
+    */
+   bool PurgeEntry(Id entry);
+
+   /**
+      Forget the UIDs of all the messages of the book entries.
+
+      This is used when the UIDVALIDITY of the folder changes: the UIDs of
+      all the entries which were uploaded become UNKNOWN_SERVER_UID.
+    */
+   bool ForgetServerUids(Id book);
+
+   //@}
+
 private:
    // Deleter closing the database.
    struct DatabaseCloser
@@ -321,6 +440,9 @@ private:
 
    // Function binding the parameters of a statement.
    using StatementBinder = std::function<void (Statement&)>;
+
+   // Read SyncEntry from the statement selecting its columns.
+   static SyncEntry ReadSyncEntry(const Statement& stmt);
 
    // Helper of DeleteEntry() and DeleteGroup(): execute the given
    // statements deleting the entries, binding their parameters using the

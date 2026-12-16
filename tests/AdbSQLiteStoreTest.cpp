@@ -193,6 +193,261 @@ TEST_CASE("AdbSQLiteStore::Entries", "[adb][store]")
    }
 }
 
+TEST_CASE("AdbSQLiteStore::SyncState", "[adb][store][sync]")
+{
+   TempDatabase db;
+   auto store = db.Open();
+
+   const auto book = store->CreateBook("Test");
+   REQUIRE( book );
+
+   auto state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == AdbSQLiteStore::BookSyncState() );
+
+   AdbSQLiteStore::BookSyncState newState;
+   newState.serverFolder = "Contacts/Test";
+   newState.uidValidity = 1796844446;
+   newState.lastUid = 17;
+   CHECK( store->SetBookSyncState(*book, newState) );
+
+   state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == newState );
+
+   // Check that the state persists.
+   store.reset();
+   store = db.Open();
+   state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == newState );
+
+   CHECK( store->SetBookSyncState(*book, AdbSQLiteStore::BookSyncState()) );
+   state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == AdbSQLiteStore::BookSyncState() );
+
+   wxLogNull noLog;
+   CHECK( !store->GetBookSyncState(*book + 1) );
+}
+
+TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
+{
+   TempDatabase db;
+   auto store = db.Open();
+
+   const auto book = store->CreateBook("Test");
+   REQUIRE( book );
+
+   const AdbEntryData data = MakeEntry("John");
+   const auto entry = store->AddEntry(*book, data);
+   REQUIRE( entry );
+
+   // New entries are dirty and were never uploaded.
+   auto sync = store->FindSyncEntry(*book, data.meta.id);
+   REQUIRE( sync );
+   CHECK( sync->id == *entry );
+   CHECK( sync->uuid == data.meta.id );
+   CHECK( !sync->serverUid );
+   CHECK( sync->modified == data.meta.modified );
+   CHECK( sync->dirty );
+   CHECK( !sync->deleted );
+
+   CHECK( !store->FindSyncEntry(*book, MakeEntry("Jane").meta.id) );
+
+   SECTION("Upload")
+   {
+      CHECK( store->MarkEntryUploaded(*entry) );
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == AdbSQLiteStore::UNKNOWN_SERVER_UID );
+      CHECK( !sync->dirty );
+
+      CHECK( store->SetServerUid(*entry, 42) );
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == 42 );
+      CHECK( !sync->dirty );
+
+      // Changing the entry makes it dirty again.
+      CHECK( store->UpdateEntry(*entry, data) );
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == 42 );
+      CHECK( sync->dirty );
+
+      CHECK( store->ForgetServerUids(*book) );
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == AdbSQLiteStore::UNKNOWN_SERVER_UID );
+   }
+
+   SECTION("ForgetNeverUploaded")
+   {
+      // Entries never uploaded don't get the unknown UID.
+      CHECK( store->ForgetServerUids(*book) );
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( !sync->serverUid );
+   }
+
+   SECTION("Tombstone")
+   {
+      // Deleting an entry which was never uploaded removes it completely.
+      CHECK( store->DeleteEntry(*entry) );
+      CHECK( !store->FindSyncEntry(*book, data.meta.id) );
+      CHECK( store->GetSyncEntries(*book).empty() );
+   }
+
+   SECTION("TombstoneUploaded")
+   {
+      // But an entry which was uploaded becomes a tombstone, even if the
+      // UID of its message is not known yet.
+      CHECK( store->MarkEntryUploaded(*entry) );
+
+      const time_t before = time(nullptr);
+      CHECK( store->DeleteEntry(*entry) );
+      CHECK( !store->FindEntryById(*book, data.meta.id) );
+
+      sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->deleted );
+      CHECK( sync->dirty );
+      CHECK( sync->serverUid == AdbSQLiteStore::UNKNOWN_SERVER_UID );
+
+      // The deletion time is recorded.
+      REQUIRE( sync->modified );
+      CHECK( *sync->modified >= before );
+      CHECK( *sync->modified <= time(nullptr) );
+
+      const auto all = store->GetSyncEntries(*book);
+      REQUIRE( all.size() == 1 );
+      CHECK( all[0].id == *entry );
+
+      CHECK( store->PurgeEntry(*entry) );
+      CHECK( !store->FindSyncEntry(*book, data.meta.id) );
+      CHECK( store->GetSyncEntries(*book).empty() );
+   }
+
+   SECTION("TombstoneGroup")
+   {
+      AdbEntryData data2 = MakeEntry("Jane", "Friends");
+      const auto entry2 = store->AddEntry(*book, data2);
+      REQUIRE( entry2 );
+      CHECK( store->SetServerUid(*entry2, 7) );
+
+      CHECK( store->DeleteGroup(*book, "Friends") );
+
+      sync = store->FindSyncEntry(*book, data2.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->deleted );
+      CHECK( sync->serverUid == 7 );
+      REQUIRE( sync->modified );
+      CHECK( *sync->modified != *data2.meta.modified );
+   }
+
+   SECTION("Purge")
+   {
+      CHECK( store->PurgeEntry(*entry) );
+      CHECK( !store->FindSyncEntry(*book, data.meta.id) );
+      CHECK( store->GetEntryCount(*book) == 0 );
+
+      // FTS index must be updated too.
+      CHECK( store->Lookup(*book, "", "Full", AdbLookup_FullName,
+                           AdbLookup_StartsWith).empty() );
+   }
+}
+
+TEST_CASE("AdbSQLiteStore::StoreServerEntry", "[adb][store][sync]")
+{
+   TempDatabase db;
+   auto store = db.Open();
+
+   const auto book = store->CreateBook("Test");
+   REQUIRE( book );
+
+   AdbEntryData data = MakeEntry("John");
+   data.emails = {"john.doe@example.org"};
+   data.folders = {"INBOX"};
+   data.meta.autoCollected = true;
+
+   SECTION("New")
+   {
+      const auto entry = store->StoreServerEntry(*book, data, 5);
+      REQUIRE( entry );
+
+      const auto loaded = store->LoadEntry(*entry);
+      REQUIRE( loaded );
+      CHECK( *loaded == data );
+
+      const auto sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == 5 );
+      CHECK( !sync->dirty );
+   }
+
+   SECTION("Existing")
+   {
+      const auto entry = store->AddEntry(*book, data);
+      REQUIRE( entry );
+
+      data.fields[AdbField_FullName] = "John Doe";
+      data.fields[AdbField_NickName] = "Johnny";
+      data.path = "Friends";
+      data.emails.clear();
+      data.meta.modified = *data.meta.modified + 60;
+      CHECK( store->StoreServerEntry(*book, data, 6) == entry );
+
+      const auto loaded = store->LoadEntry(*entry);
+      REQUIRE( loaded );
+      CHECK( *loaded == data );
+
+      const auto sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->serverUid == 6 );
+      CHECK( !sync->dirty );
+   }
+
+   SECTION("Tombstone")
+   {
+      const auto entry = store->AddEntry(*book, data);
+      REQUIRE( entry );
+      CHECK( store->SetServerUid(*entry, 3) );
+      CHECK( store->DeleteEntry(*entry) );
+
+      // Another entry with the same name may have been created after
+      // deleting this one, so it is restored in another group.
+      const auto other = store->AddEntry(*book, MakeEntry("John"));
+      REQUIRE( other );
+
+      data.path = "Restored";
+      const auto restored = store->StoreServerEntry(*book, data, 8);
+      REQUIRE( restored );
+
+      const auto loaded = store->LoadEntry(*restored);
+      REQUIRE( loaded );
+      CHECK( *loaded == data );
+
+      const auto sync = store->FindSyncEntry(*book, data.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->id == *restored );
+      CHECK( sync->serverUid == 8 );
+      CHECK( !sync->dirty );
+      CHECK( !sync->deleted );
+
+      CHECK( store->GetSyncEntries(*book).size() == 2 );
+   }
+
+   SECTION("Conflict")
+   {
+      REQUIRE( store->AddEntry(*book, MakeEntry("John")) );
+
+      wxLogNull noLog;
+      CHECK( !store->StoreServerEntry(*book, data, 9) );
+      CHECK( !store->FindSyncEntry(*book, data.meta.id) );
+   }
+}
+
 TEST_CASE("AdbSQLiteStore::Groups", "[adb][store]")
 {
    TempDatabase db;
