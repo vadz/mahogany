@@ -78,7 +78,8 @@ enum
    WXMENU_DEBUG_SUSPEND,
    WXMENU_DEBUG_RESUME,
 #endif // wxHAS_POWER_EVENTS
-   WXMENU_DEBUG_VIEW_OPENED
+   WXMENU_DEBUG_VIEW_OPENED,
+   WXMENU_DEBUG_PROGRESS_INFO
 };
 
 #endif // DEBUG
@@ -811,6 +812,7 @@ wxMainFrame::wxMainFrame(const String &iname, wxFrame *parent)
 #endif // wxHAS_POWER_EVENTS
    menuDebug->AppendSeparator();
    menuDebug->Append(WXMENU_DEBUG_VIEW_OPENED, "View &opened folders");
+   menuDebug->Append(WXMENU_DEBUG_PROGRESS_INFO, "Test &progress info");
 
    GetMenuBar()->Append(menuDebug, _T("&Debug"));
 #endif // debug
@@ -1319,6 +1321,17 @@ wxMainFrame::OnCommandEvent(wxCommandEvent &event)
             }
             break;
 #endif // wxHAS_POWER_EVENTS
+
+         case WXMENU_DEBUG_PROGRESS_INFO:
+            {
+               MProgressInfo progress(this, "Testing progress info:");
+               for ( size_t n = 1; n <= 100; n++ )
+               {
+                  wxMilliSleep(50);
+                  progress.SetValue(n);
+               }
+            }
+            break;
 
          case WXMENU_DEBUG_VIEW_OPENED:
             {
