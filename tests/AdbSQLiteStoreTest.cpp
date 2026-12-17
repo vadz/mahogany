@@ -376,6 +376,45 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       CHECK( store->Lookup(*book, "", "Full", AdbLookup_FullName,
                            AdbLookup_StartsWith).empty() );
    }
+
+   SECTION("ResetBookSyncState")
+   {
+      CHECK( store->SetServerUid(*entry, 42) );
+      CHECK( store->MarkEntryUploaded(*entry) );
+
+      const AdbEntryData data2 = MakeEntry("Jane");
+      const auto entry2 = store->AddEntry(*book, data2);
+      REQUIRE( entry2 );
+      CHECK( store->SetServerUid(*entry2, 7) );
+      CHECK( store->DeleteEntry(*entry2) );
+
+      AdbSQLiteStore::BookSyncState state;
+      state.serverFolder = "Old/Test";
+      state.uidValidity = 1796844446;
+      state.lastUid = 42;
+      CHECK( store->SetBookSyncState(*book, state) );
+
+      CHECK( store->ResetBookSyncState(*book, "New/Test") );
+
+      // The tombstone is gone and the entry must be uploaded again.
+      const auto all = store->GetSyncEntries(*book);
+      REQUIRE( all.size() == 1 );
+      CHECK( all[0].id == *entry );
+      CHECK( !all[0].serverUid );
+      CHECK( all[0].dirty );
+      CHECK( !all[0].deleted );
+
+      // The entry data is preserved.
+      const auto loaded = store->LoadEntry(*entry);
+      REQUIRE( loaded );
+      CHECK( loaded->meta == data.meta );
+
+      const auto newState = store->GetBookSyncState(*book);
+      REQUIRE( newState );
+      CHECK( newState->serverFolder == "New/Test" );
+      CHECK( newState->uidValidity == 0 );
+      CHECK( newState->lastUid == 0 );
+   }
 }
 
 TEST_CASE("AdbSQLiteStore::StoreServerEntry", "[adb][store][sync]")

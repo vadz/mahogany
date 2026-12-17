@@ -396,6 +396,22 @@ public:
     */
    bool ForgetServerUids(Id book);
 
+   /**
+      Start synchronizing the book with a different server folder.
+
+      Forget everything about the synchronization of the book with its
+      previous folder, if any: all its entries become dirty and never
+      uploaded, so that they're uploaded to the new folder, its tombstones
+      are removed, as there is nothing to delete in the new folder, and the
+      sync state is reset to just the new folder name.
+
+      Notice that just forgetting the server UIDs, as ForgetServerUids()
+      does, wouldn't be enough, as the entries which were uploaded and are
+      not found in the new folder would be considered to have been deleted
+      on the server.
+    */
+   bool ResetBookSyncState(Id book, const String& serverFolder);
+
    //@}
 
 private:

@@ -1730,6 +1730,40 @@ bool AdbSQLiteStore::ForgetServerUids(Id book)
    return stmt.Exec();
 }
 
+bool AdbSQLiteStore::ResetBookSyncState(Id book, const String& serverFolder)
+{
+   Transaction transaction(*this);
+
+   for ( const char* sql :
+         {
+            "DELETE FROM emails WHERE entry_id IN "
+               "(SELECT id FROM entries WHERE book_id = ? AND deleted = 1)",
+            "DELETE FROM entry_folders WHERE entry_id IN "
+               "(SELECT id FROM entries WHERE book_id = ? AND deleted = 1)",
+            "DELETE FROM entries WHERE book_id = ? AND deleted = 1",
+            "UPDATE entries SET server_uid = NULL, dirty = 1 "
+               "WHERE book_id = ?",
+         } )
+   {
+      Statement stmt(*this, sql);
+      stmt.BindInt(1, book);
+      if ( !stmt.Exec() )
+         return false;
+   }
+
+   BookSyncState state;
+   state.serverFolder = serverFolder;
+   if ( !SetBookSyncState(book, state) )
+      return false;
+
+   if ( !transaction.Commit() )
+      return false;
+
+   OnChange();
+
+   return true;
+}
+
 // ----------------------------------------------------------------------------
 // helpers
 // ----------------------------------------------------------------------------

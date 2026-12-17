@@ -660,6 +660,30 @@ TEST_CASE_METHOD(SyncFixture, "AdbSync", "[adb][sync]")
       CheckNothingToDo();
    }
 
+   SECTION("ChangeFolder")
+   {
+      // Switching to another, empty, folder must upload all entries to it
+      // rather than consider that they were deleted on the server.
+      MemoryFolder folder2;
+      REQUIRE( a.GetStore().ResetBookSyncState(a.GetBook(), "New") );
+      CHECK( a.Sync(folder2) == Result(2, 0) );
+      CHECK( a.IsClean() );
+      CHECK( folder2.GetCount() == 2 );
+
+      // The other machine uploads its entries again, as it can't know if
+      // they had been modified since the version on the server, but the
+      // old messages are replaced with the new ones.
+      REQUIRE( b.GetStore().ResetBookSyncState(b.GetBook(), "New") );
+      CHECK( b.Sync(folder2) == Result(2, 0) );
+      CHECK( b.IsClean() );
+      CHECK( folder2.GetCount() == 2 );
+
+      CHECK( a.Sync(folder2) == AdbSyncResult() );
+      CHECK( a.IsClean() );
+      CHECK( b.Find("john") == a.Find("john") );
+      CHECK( b.Find("jane") == a.Find("jane") );
+   }
+
    SECTION("Foreign")
    {
       // Messages not containing entries are just ignored.

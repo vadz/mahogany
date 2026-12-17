@@ -239,6 +239,12 @@ subfolders, named after the books, e.g. `Contacts/Personal`, and are opened
 using `MailFolder::OpenFolder()`, which reuses the existing server settings,
 login and TLS handling.
 
+The name of the folder used for the book is stored in `server_folder`. If
+it changes, e.g. because `MP_ADB_SYNC_FOLDER` was changed, the
+synchronization state of the book is reset: all its entries become dirty
+and never uploaded, and its tombstones are removed. Otherwise the entries
+not found in the new folder would be considered as deleted on the server.
+
 Each entry is stored as a message:
 
 ```
