@@ -444,9 +444,28 @@ static inline bool NeedsEncodingInHeader(unsigned c)
 static constexpr size_t RFC2047_MAXWORD_LEN = 75;
 static constexpr size_t MIME_WORD_OVERHEAD = 7; // =?...?X?...?=
 
+// Return the number of bytes in the UTF-8 sequence starting with the given
+// byte or 0 if it is a continuation byte, i.e. not the start of a sequence.
+static inline size_t GetUTF8SequenceLength(unsigned char c)
+{
+   if ( c < 0x80 )
+      return 1;
+   if ( c < 0xc0 )
+      return 0;
+   if ( c < 0xe0 )
+      return 2;
+   if ( c < 0xf0 )
+      return 3;
+
+   return 4;
+}
+
 // encode the text in the charset with the given name in QP
+//
+// The encoding is used to avoid splitting UTF-8 sequences between different
+// encoded words, as required by RFC 2047.
 static std::string
-EncodeTextQP(const char* in, const std::string& csName)
+EncodeTextQP(const char* in, const std::string& csName, wxFontEncoding enc)
 {
    // encode the text splitting it in the chunks such that they will be no
    // longer than maximum length each
@@ -501,8 +520,16 @@ EncodeTextQP(const char* in, const std::string& csName)
                break;
          }
 
-         const auto lenNeeded = unencoded ? 1 : 3;
-         if ( lineLen + lenNeeded > RFC2047_MAXWORD_LEN )
+         const size_t lenNeeded = unencoded ? 1 : 3;
+
+         // For UTF-8, check that the entire sequence fits when we see its
+         // first byte, all of them need to be encoded, and don't check the
+         // continuation bytes, as the space for them was already reserved.
+         size_t lenToFit = lenNeeded;
+         if ( enc == wxFONTENCODING_UTF8 )
+            lenToFit = 3*GetUTF8SequenceLength(c);
+
+         if ( lineLen + lenToFit > RFC2047_MAXWORD_LEN )
             break;
 
          if ( unencoded )
@@ -527,7 +554,7 @@ EncodeTextQP(const char* in, const std::string& csName)
 
 // same as the function above but use Base64 encoding
 static std::string
-EncodeTextBase64(const char* in, const std::string& csName)
+EncodeTextBase64(const char* in, const std::string& csName, wxFontEncoding enc)
 {
    const size_t overhead = MIME_WORD_OVERHEAD + csName.length();
 
@@ -561,6 +588,12 @@ EncodeTextBase64(const char* in, const std::string& csName)
       if ( len > lenMax )
       {
          len = lenMax;
+      }
+      else if ( enc == wxFONTENCODING_UTF8 )
+      {
+         // don't split UTF-8 sequences between the encoded words
+         while ( len > 1 && GetUTF8SequenceLength(s[len]) == 0 )
+            len--;
       }
 
       // do encode this word
@@ -665,11 +698,11 @@ std::string MIME::EncodeHeader(const String& in, wxFontEncoding enc)
          break;
 
       case MIME::Encoding_QuotedPrintable:
-         out = EncodeTextQP(inbuf.data(), csName);
+         out = EncodeTextQP(inbuf.data(), csName, enc);
          break;
 
       case MIME::Encoding_Base64:
-         out = EncodeTextBase64(inbuf.data(), csName);
+         out = EncodeTextBase64(inbuf.data(), csName, enc);
          break;
    }
 

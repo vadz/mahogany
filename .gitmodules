@@ -1,3 +1,6 @@
 [submodule "imap"]
 	path = lib/imap
 	url = https://github.com/vadz/mahogany-imap.git
+[submodule "lib/catch2"]
+	path = lib/catch2
+	url = https://github.com/catchorg/Catch2.git

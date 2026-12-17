@@ -66,6 +66,7 @@ else()
 endif()
 option(USE_DSPAM "Enable built-in support for spam filtering" OFF)
 option(USE_WEBVIEW "Enable wxWebView-based message viewer" ON)
+option(BUILD_TESTS "Build the unit tests" OFF)
 set(WX_CONFIG "" CACHE PATH "Path to wxWidgets wx-config script")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -256,6 +257,17 @@ add_subdirectory(src/wx/vcard)
 
 # Add main application directory.
 add_subdirectory(src)
+
+if(BUILD_TESTS)
+  if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/lib/catch2/CMakeLists.txt)
+    message(FATAL_ERROR "Catch2 sources not found, please run "
+                        "\"git submodule update --init lib/catch2\".")
+  endif()
+  add_subdirectory(lib/catch2 EXCLUDE_FROM_ALL)
+
+  enable_testing()
+  add_subdirectory(tests)
+endif()
 
 # Summary
 message(STATUS "Configured Mahogany ${PROJECT_VERSION}:")
