@@ -3573,6 +3573,49 @@ bool MailFolderCC::GetAllUIDs(UIdArray& uids) const
 }
 
 bool
+MailFolderCC::GetMessageCountAndLastUID(MsgnoType& count, UIdType& uid) const
+{
+   // As in GetAllUIDs(), retry if messages get expunged or added while we're
+   // getting the UID, as it wouldn't be the UID of the last message then.
+   for ( int attempt = 0; attempt < MAX_ATTEMPTS_IF_EXPUNGED; attempt++ )
+   {
+      if ( !CheckConnection() )
+         return false;
+
+      const auto countExpunged = m_countExpunged;
+      const MsgnoType nmsgs = m_MailStream->nmsgs;
+
+      UIdType lastUid = 0;
+      if ( nmsgs )
+      {
+         // See the comment in GetAllUIDs().
+         MailFolderLocker lock(this);
+
+         lastUid = mail_uid(m_MailStream, nmsgs);
+      }
+
+      if ( !CheckConnection() )
+         return false;
+
+      if ( m_countExpunged != countExpunged || m_MailStream->nmsgs != nmsgs )
+         continue;
+
+      if ( nmsgs && !lastUid )
+         break;
+
+      count = nmsgs;
+      uid = lastUid;
+
+      return true;
+   }
+
+   wxLogError(_("Failed to get the UID of the last message in the folder "
+                "'%s'."), GetName());
+
+   return false;
+}
+
+bool
 MailFolderCC::GetMessageIdsAfter(UIdType uidAfter,
                                  const MessageIdCallback& callback) const
 {

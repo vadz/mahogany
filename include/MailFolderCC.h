@@ -241,6 +241,14 @@ public:
    /// Get the UIDs of all messages in the folder, in increasing order.
    bool GetAllUIDs(UIdArray& uids) const;
 
+   /**
+      Get the number of messages in the folder and the UID of the last one.
+
+      This needs at most a single server request to get the UID, if it is
+      not known yet. The UID is set to 0 if the folder is empty.
+    */
+   bool GetMessageCountAndLastUID(MsgnoType& count, UIdType& uid) const;
+
    /// Function called by GetMessageIdsAfter() for each message.
    using MessageIdCallback =
       std::function<void (UIdType uid, const char *messageId)>;
