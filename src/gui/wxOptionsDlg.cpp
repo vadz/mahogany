@@ -616,13 +616,14 @@ enum ConfigFields
    ConfigField_SyncRetrieve,
    ConfigField_AdbSyncHelp,
    ConfigField_AdbSyncFolder,
+   ConfigField_AdbSyncInterval,
 #ifdef OS_WIN
    ConfigField_SyncSeparator,
    ConfigField_SyncConfigFileHelp,
    ConfigField_SyncConfigFile,
    ConfigField_SyncLast = ConfigField_SyncConfigFile,
 #else // !OS_WIN
-   ConfigField_SyncLast = ConfigField_AdbSyncFolder,
+   ConfigField_SyncLast = ConfigField_AdbSyncInterval,
 #endif // OS_WIN/!OS_WIN
 
    // the end
@@ -1914,9 +1915,16 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
                   "to use them on several machines. Each book is stored\n"
                   "in its own subfolder of the IMAP folder below, named\n"
                   "after the book and created if necessary. Leave it\n"
-                  "empty to not synchronize the address books."),
+                  "empty to not synchronize the address books.\n"
+                  "\n"
+                  "The books are synchronized automatically at the\n"
+                  "interval below, local changes are sent to the server\n"
+                  "within a minute and when exiting. Set the interval\n"
+                  "to 0 to only synchronize them manually from the\n"
+                  "address book editor."),
                   Field_Message, -1 },
    { gettext_noop("&Folder for address books"), Field_Folder | Field_Global | Field_AppWide, -1 },
+   { gettext_noop("Synchronization &interval in minutes"), Field_Number | Field_Global | Field_AppWide, ConfigField_AdbSyncFolder },
 #ifdef OS_WIN
    { "\n\n",      Field_Message, -1 },
    { gettext_noop("If a non empty filename is specified here, Mahogany uses\n"
@@ -2397,6 +2405,7 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_NONE(),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_ADB_SYNC_FOLDER),
+   CONFIG_ENTRY(MP_ADB_SYNC_INTERVAL),
 #ifdef OS_WIN
    CONFIG_NONE(), // separator
    CONFIG_NONE(), // help for config file setting

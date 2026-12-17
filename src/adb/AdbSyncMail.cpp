@@ -24,12 +24,18 @@
 #  include "MApplication.h"
 #  include "Mdefaults.h"
 
+#  include <wx/app.h>
 #  include <wx/log.h>
 #  include <wx/utils.h>
 #endif //USE_PCH
 
+#include <wx/evtloop.h>
 #include <wx/progdlg.h>
+#include <wx/stopwatch.h>
 
+#include "gui/wxMFrame.h"
+
+#include "adb/AdbFrame.h"
 #include "adb/AdbSyncMail.h"
 #include "adb/ProvSQLite.h"
 
@@ -228,17 +234,28 @@ SyncBookWithFolderUnder(AdbSQLiteStore& store,
    return AdbSyncBookWithFolder(store, book, folder, progress);
 }
 
+// How the books are synchronized.
+enum class SyncMode
+{
+   // Synchronization explicitly requested by the user.
+   Interactive,
+
+   // Automatic synchronization, which shouldn't disturb the user unless it
+   // takes a long time or fails.
+   Automatic
+};
+
 // Progress dialog shown while synchronizing the books.
+//
+// In automatic mode, the dialog is only shown if synchronization takes long.
 class SyncProgressDialog
 {
 public:
-   explicit SyncProgressDialog(wxWindow *parent)
-      : m_dialog(_("Synchronizing address books"),
-                 _("Synchronizing address books..."),
-                 PROGRESS_RANGE,
-                 parent,
-                 wxPD_APP_MODAL | wxPD_ELAPSED_TIME)
+   SyncProgressDialog(wxWindow *parent, SyncMode mode)
+      : m_parent(parent)
    {
+      if ( mode == SyncMode::Interactive )
+         Create();
    }
 
    SyncProgressDialog(const SyncProgressDialog&) = delete;
@@ -249,21 +266,27 @@ public:
    {
       m_book = name;
 
-      m_dialog.Pulse(String::Format(_("Synchronizing address book "
-                                      "\"%s\"..."),
-                                    m_book));
+      if ( !CreateIfNeeded() )
+         return;
+
+      m_dialog->Pulse(String::Format(_("Synchronizing address book "
+                                       "\"%s\"..."),
+                                     m_book));
    }
 
    // Called with the progress of the current book.
    void Update(AdbSyncStep step, size_t done, size_t total)
    {
+      if ( !CreateIfNeeded() )
+         return;
+
       String fmt;
       switch ( step )
       {
          case AdbSyncStep::Check:
-            m_dialog.Pulse(String::Format(_("Checking address book \"%s\" "
-                                            "on the server..."),
-                                          m_book));
+            m_dialog->Pulse(String::Format(_("Checking address book "
+                                             "\"%s\" on the server..."),
+                                           m_book));
             return;
 
          case AdbSyncStep::Download:
@@ -291,17 +314,43 @@ public:
                           PROGRESS_RANGE - 1);
       }
 
-      m_dialog.Update(value, String::Format(fmt, m_book, done, total));
+      m_dialog->Update(value, String::Format(fmt, m_book, done, total));
    }
 
 private:
    static constexpr int PROGRESS_RANGE = 100;
 
+   // Delay after which the dialog is shown in automatic mode, in ms.
+   static constexpr long AUTOMATIC_SHOW_DELAY = 2000;
+
+   void Create()
+   {
+      m_dialog.emplace(_("Synchronizing address books"),
+                       _("Synchronizing address books..."),
+                       PROGRESS_RANGE,
+                       m_parent,
+                       wxPD_APP_MODAL | wxPD_ELAPSED_TIME);
+   }
+
+   // Create the dialog if it should be shown now, return true if it exists.
+   bool CreateIfNeeded()
+   {
+      if ( !m_dialog && m_stopWatch.Time() >= AUTOMATIC_SHOW_DELAY )
+         Create();
+
+      return m_dialog.has_value();
+   }
+
    // Forbid background processing, e.g. checking for new mail on timer,
    // while synchronizing, as this could result in reentrant c-client calls.
    MAppCriticalSection m_appCS;
 
-   wxProgressDialog m_dialog;
+   wxWindow * const m_parent;
+
+   // Measures the time since the start of synchronization.
+   wxStopWatch m_stopWatch;
+
+   std::optional<wxProgressDialog> m_dialog;
 
    // Name of the book being synchronized.
    String m_book;
@@ -347,8 +396,52 @@ bool AdbIsSyncConfigured()
    return !READ_APPCONFIG_TEXT(MP_ADB_SYNC_FOLDER).empty();
 }
 
-bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
+namespace
 {
+
+// Log target used during automatic synchronization.
+//
+// It logs the normal messages as status ones, which are shown in the log
+// window but not in the info bar, as the changes done by automatic
+// synchronization are not worth drawing the user attention to. Warnings and
+// errors are still logged as usual.
+class AutomaticSyncLog : public wxLog
+{
+public:
+   AutomaticSyncLog() : m_previous(wxLog::SetActiveTarget(this)) { }
+
+   ~AutomaticSyncLog() override { wxLog::SetActiveTarget(m_previous); }
+
+   AutomaticSyncLog(const AutomaticSyncLog&) = delete;
+   AutomaticSyncLog& operator=(const AutomaticSyncLog&) = delete;
+
+protected:
+   void DoLogRecord(wxLogLevel level,
+                    const wxString& msg,
+                    const wxLogRecordInfo& info) override
+   {
+      if ( !m_previous )
+         return;
+
+      if ( level == wxLOG_Message || level == wxLOG_Info )
+         level = wxLOG_Status;
+
+      m_previous->LogRecord(level, msg, info);
+   }
+
+private:
+   wxLog * const m_previous;
+};
+
+// Synchronize the given books, see AdbSyncBooks().
+bool DoSyncBooks(wxWindow *parent,
+                 const std::vector<String>& names,
+                 SyncMode mode)
+{
+   std::optional<AutomaticSyncLog> automaticLog;
+   if ( mode == SyncMode::Automatic )
+      automaticLog.emplace();
+
    const String parentName = READ_APPCONFIG_TEXT(MP_ADB_SYNC_FOLDER);
    if ( parentName.empty() )
    {
@@ -371,9 +464,11 @@ bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
    if ( !store )
       return false;
 
-   wxBusyCursor busyCursor;
+   std::optional<wxBusyCursor> busyCursor;
+   if ( mode == SyncMode::Interactive )
+      busyCursor.emplace();
 
-   SyncProgressDialog dialog(parent);
+   SyncProgressDialog dialog(parent, mode);
    const AdbSyncProgress progress =
       [&dialog](AdbSyncStep step, size_t done, size_t total)
    {
@@ -428,6 +523,40 @@ bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
    return ok;
 }
 
+// Return the names of the books with local changes to send to the server.
+std::vector<String> GetChangedBookNames(const AdbSQLiteStore& store)
+{
+   std::vector<String> names;
+   for ( const auto& name : store.GetBookNames() )
+   {
+      const auto book = store.FindBook(name);
+      if ( book && store.HasChangesToPush(*book) )
+         names.push_back(name);
+   }
+
+   return names;
+}
+
+// Check if automatic synchronization is enabled.
+bool IsAutomaticSyncEnabled()
+{
+   return AdbIsSyncConfigured() && READ_APPCONFIG(MP_ADB_SYNC_INTERVAL) > 0;
+}
+
+// Time of the last automatic synchronization of all books or of the last
+// failed automatic synchronization, 0 if there were none yet.
+time_t gs_lastAutomaticSync = 0;
+
+// True if the last automatic synchronization failed.
+bool gs_lastAutomaticSyncFailed = false;
+
+} // anonymous namespace
+
+bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
+{
+   return DoSyncBooks(parent, names, SyncMode::Interactive);
+}
+
 bool AdbSyncAllBooks(wxWindow *parent)
 {
    const auto store = GetSQLiteAdbStore();
@@ -435,4 +564,75 @@ bool AdbSyncAllBooks(wxWindow *parent)
       return false;
 
    return AdbSyncBooks(parent, store->GetBookNames());
+}
+
+void AdbSyncOnTimer()
+{
+   if ( !IsAutomaticSyncEnabled() )
+      return;
+
+   // The editor keeps the entries in memory and would overwrite the changes
+   // done by synchronization when saving them.
+   if ( IsAdbFrameShown() )
+      return;
+
+   // Don't do anything while a modal dialog, e.g. the one used for importing
+   // the address books, is shown.
+   if ( wxEventLoopBase::GetActive() != wxTheApp->GetMainLoop() )
+      return;
+
+#ifdef USE_DIALUP
+   if ( !mApplication->IsOnline() )
+      return;
+#endif // USE_DIALUP
+
+   const auto store = GetSQLiteAdbStore();
+   if ( !store )
+      return;
+
+   const time_t now = time(nullptr);
+   const long interval = READ_APPCONFIG(MP_ADB_SYNC_INTERVAL) * 60;
+
+   std::vector<String> names;
+   const bool syncAll = now - gs_lastAutomaticSync >= interval;
+   if ( syncAll )
+   {
+      names = store->GetBookNames();
+   }
+   else
+   {
+      // Don't retry after a failure before the interval expires, to avoid
+      // giving errors every minute if the server is unavailable.
+      if ( gs_lastAutomaticSyncFailed )
+         return;
+
+      names = GetChangedBookNames(*store);
+   }
+
+   const bool ok = names.empty() ||
+                   DoSyncBooks(mApplication->TopLevelFrame(),
+                               names,
+                               SyncMode::Automatic);
+
+   if ( syncAll || !ok )
+   {
+      gs_lastAutomaticSync = now;
+      gs_lastAutomaticSyncFailed = !ok;
+   }
+}
+
+void AdbSyncOnExit()
+{
+   if ( !IsAutomaticSyncEnabled() )
+      return;
+
+   const auto store = GetSQLiteAdbStore();
+   if ( !store )
+      return;
+
+   const auto names = GetChangedBookNames(*store);
+   if ( names.empty() )
+      return;
+
+   DoSyncBooks(nullptr, names, SyncMode::Automatic);
 }

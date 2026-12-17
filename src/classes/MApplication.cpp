@@ -45,6 +45,7 @@
 #include "gui/wxMainFrame.h"
 #include "gui/wxMDialogs.h"   // MDialog_YesNoDialog
 #include "adb/AdbManager.h"   // for AdbManager::Delete
+#include "adb/AdbSyncMail.h"  // for AdbSyncOnExit()
 
 #include "adb/AdbFrame.h"     // for ShowAdbFrame
 
@@ -101,6 +102,7 @@ extern const MOption MP_USEPYTHON;
 extern const MOption MP_USE_OUTBOX;
 extern const MOption MP_USE_TRASH_FOLDER;
 extern const MOption MP_USERDIR;
+extern const MOption MP_WAIT_NETWORK_AFTER_RESUME;
 extern const MOption MP_CREATE_INTERNAL_MESSAGE;
 
 #ifdef OS_UNIX
@@ -669,6 +671,9 @@ MAppBase::OnShutDown()
          wxLogError(_("Synchronised configuration information could not "
                       "be stored remotely."));
       }
+
+      // and send the address books changes to the server
+      AdbSyncOnExit();
 
       // don't want events any more
       if ( m_eventOptChangeReg )
@@ -1458,5 +1463,26 @@ bool MAppBase::IsMailDebuggingEnabled() const
          g_debugMailForceOn ||
 #endif // DEBUG
          m_debugMail == 1; // don't use TRUE to avoid VC++ warning
+}
+
+// ----------------------------------------------------------------------------
+// system suspend support
+// ----------------------------------------------------------------------------
+
+void MAppBase::OnSystemResume()
+{
+   m_isSystemSuspended = false;
+   m_timeLastResume = time(nullptr);
+}
+
+bool MAppBase::IsNetworkLikelyAvailable() const
+{
+   if ( m_isSystemSuspended )
+      return false;
+
+   // Use the same delay as the main frame uses for waiting for the network
+   // before reopening the folders after resume.
+   const long delay = READ_APPCONFIG(MP_WAIT_NETWORK_AFTER_RESUME);
+   return time(nullptr) - m_timeLastResume >= delay;
 }
 

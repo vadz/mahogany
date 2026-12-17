@@ -375,11 +375,10 @@ between them and the entry data in `adb/AdbVCard.h`.
 ## Synchronization
 
 Synchronization of a book consists of a pull, followed by a push, followed by
-another pull. It runs at startup, after local changes (with a delay, to group
-several changes together), periodically, and before exiting, and can also be
-run manually using "Book|Synchronize" command in the ADB editor, which
-synchronizes all books. It uses `MailFolderCC` functions working efficiently
-with big folders, without retrieving the headers of all messages.
+another pull. It runs automatically (see below) and can also be run manually
+using "Book|Synchronize" command in the ADB editor, which synchronizes all
+books. It uses `MailFolderCC` functions working efficiently with big folders,
+without retrieving the headers of all messages.
 
 When synchronization completes, it logs a message with the number of entries
 uploaded to and downloaded from the server, and deleted locally or on the
@@ -398,6 +397,44 @@ Unusual situations described below don't prevent synchronization from
 continuing, but are logged, so that it's possible to understand what happened
 later. Like the summary message, they are logged as normal messages, shown in
 the log window and the info bar, and not as errors.
+
+### Automatic synchronization
+
+Synchronization runs in the main thread, as c-client is not thread-safe, but
+this is acceptable as it is cheap when nothing changed (see "Quick check"
+below), similarly to checking for new mail. A timer calls
+`AdbSyncOnTimer()` once a minute, which synchronizes:
+
+- All books, a minute after startup and then every `MP_ADB_SYNC_INTERVAL`
+  minutes (5 by default).
+- Only the books with local changes, i.e. for which
+  `AdbSQLiteStore::HasChangesToPush()` returns true, the rest of the time.
+  This sends local changes, e.g. the addresses added by autocollect, to the
+  server within a minute, grouping the changes done during it together, and
+  doesn't access the server at all if there are none.
+
+When exiting, the books with local changes are synchronized one last time by
+`AdbSyncOnExit()`. Setting `MP_ADB_SYNC_INTERVAL` to 0 disables automatic
+synchronization, including this one.
+
+Automatic synchronization is skipped:
+
+- While the ADB editor is shown, as it keeps the entries in memory and would
+  overwrite the changes done by synchronization when saving them. Its
+  "Synchronize" command saves all changes and reloads the entries after
+  synchronizing.
+- While a modal dialog is shown, which could be using the address books,
+  e.g. when importing them.
+- While background processing is not allowed, e.g. while another
+  synchronization is running.
+- After a failure, until the interval expires, to avoid giving the same
+  error every minute when the server is unavailable.
+
+Unlike manual synchronization, it shows the progress dialog only if it takes
+more than 2 seconds and logs the normal messages, including the summary
+ones, as status messages, shown only in the log window, as there is no need
+to draw the user attention to the changes done by it. Errors are still shown
+as usual.
 
 ### Pull
 

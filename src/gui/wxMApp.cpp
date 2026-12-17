@@ -89,6 +89,8 @@
 
 #include "Composer.h"       // for SaveAll()
 
+#include "adb/AdbSyncMail.h" // for AdbSyncOnTimer()
+
 #include "MFCache.h"
 
 #include "CmdLineOpts.h"
@@ -261,6 +263,23 @@ private:
    DECLARE_NO_COPY_CLASS(MailCollectionTimer)
 };
 
+// a timer used to synchronize the address books automatically
+class AdbSyncTimer : public wxTimer
+{
+public:
+   AdbSyncTimer() { Start(60*1000); }
+
+   void Notify() override
+   {
+      if ( mApplication->AllowBgProcessing() &&
+            mApplication->IsNetworkLikelyAvailable() )
+         AdbSyncOnTimer();
+   }
+
+private:
+   DECLARE_NO_COPY_CLASS(AdbSyncTimer)
+};
+
 // a timer used to wake up idle loop to force generation of the idle events
 // even if the program is otherwise idle (i.e. no GUI events happen)
 class IdleTimer : public wxTimer
@@ -334,6 +353,9 @@ static MailCollectionTimer *gs_timerMailCollection = nullptr;
 
 // the timer for auto going into away mode: may be NULL
 static AwayTimer *gs_timerAway = nullptr;
+
+// the timer for synchronizing the address books
+static AdbSyncTimer *gs_timerAdbSync = nullptr;
 
 typedef std::list<MModule *> ModulesList;
 
@@ -1239,6 +1261,10 @@ wxMApp::OnInit()
    // start away timer if necessary
    StartTimer(Timer_Away);
 
+   // and the timer for synchronizing the address books, which checks if
+   // synchronization is enabled itself
+   gs_timerAdbSync = new AdbSyncTimer;
+
    // another timer to do MEvent handling:
    m_IdleTimer = new IdleTimer;
 
@@ -1301,10 +1327,12 @@ void wxMApp::DoCleanup()
       delete gs_timerAutoSave;
       delete gs_timerMailCollection;
       delete gs_timerAway;
+      delete gs_timerAdbSync;
 
       gs_timerAutoSave = nullptr;
       gs_timerMailCollection = nullptr;
       gs_timerAway = nullptr;
+      gs_timerAdbSync = nullptr;
    }
 
    CleanUpPrintData();

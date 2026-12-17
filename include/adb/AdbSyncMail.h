@@ -70,4 +70,32 @@ bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names);
  */
 bool AdbSyncAllBooks(wxWindow *parent);
 
+/**
+   Synchronize the books automatically if necessary.
+
+   This function must be called once a minute. It does nothing if
+   synchronization is not configured or if MP_ADB_SYNC_INTERVAL is 0.
+   Otherwise, it synchronizes all the books if this interval expired since
+   they were last synchronized by it, which is always the case when it's
+   called for the first time, and only the books with local changes
+   otherwise.
+
+   It also does nothing while the address book editor or a modal dialog is
+   shown, and doesn't retry until the interval expires if synchronization
+   failed.
+
+   Unlike AdbSyncBooks(), the progress dialog is only shown if
+   synchronization takes long, and the normal messages are only shown in the
+   log window, not in the info bar. Errors are still shown as usual.
+ */
+void AdbSyncOnTimer();
+
+/**
+   Send the local changes to the server before exiting.
+
+   This synchronizes the books with local changes, if automatic
+   synchronization is enabled, as AdbSyncOnTimer() does.
+ */
+void AdbSyncOnExit();
+
 #endif // M_ADB_ADBSYNCMAIL_H_
