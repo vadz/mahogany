@@ -543,6 +543,7 @@
     <ClCompile Include="src\adb\AdbModule.cpp" />
     <ClCompile Include="src\adb\AdbProvider.cpp" />
     <ClCompile Include="src\adb\AdbSQLiteStore.cpp" />
+    <ClCompile Include="src\adb\AdbSync.cpp" />
     <ClCompile Include="src\adb\AdbVCard.cpp" />
     <ClCompile Include="src\adb\Collect.cpp" />
     <ClCompile Include="src\adb\ProvFC.cpp" />

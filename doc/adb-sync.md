@@ -386,37 +386,69 @@ the log window and the info bar, and not as errors.
 
 2. Fetch the envelopes of all messages with UIDs greater than `last_uid` and
    get the entry ID and revision from their `Message-ID`. Messages with a
-   `Message-ID` not in this format are ignored. For each message:
-
-   - If there is no local entry with this ID, fetch the message and add the
-     entry.
-   - If the local entry has the same `REV` and isn't dirty, this is the
-     message we uploaded ourselves (see "Push" below): just record its UID in
-     `server_uid`.
-   - If the local entry is a tombstone, its `modified` time is the time of
-     its deletion and is compared with the message `REV` as for the other
-     entries: if the message is newer, the entry is restored, otherwise its
-     UID is recorded in `server_uid` and the message is deleted by the push,
-     as for any tombstone.
-   - If the message `REV` is newer than the local one, fetch the message and
-     replace the local entry, clearing `dirty`. If the local entry was dirty,
-     i.e. its local changes are lost, log it.
-   - Otherwise the local version wins: keep it and its `dirty` flag. If the
-     local entry is dirty, log that the server version was ignored. If it is
-     not dirty (e.g. the message is an older duplicate), mark the message as
-     deleted.
+   `Message-ID` not in this format are ignored.
 
    If several messages have the same entry ID, the one with the newest `REV`
    is used and the others are marked as deleted. If the `REV` values are the
    same, the message with the highest UID is used. All clients apply the
-   same rule, so they agree on the result. This is logged too, unless it is
-   the expected situation of a message we uploaded during the previous push
-   whose old version couldn't be deleted.
+   same rule, so they agree on the result. This is logged too.
+
+   The used message is compared with the local entry with the same ID, if
+   any, using the revision of the local entry as defined in "Server format"
+   above:
+
+   - If there is no local entry with this ID, fetch the message and add the
+     entry.
+   - If the local entry has the same `REV`, this is its current version,
+     typically the message we uploaded ourselves (see "Push" below): just
+     record its UID in `server_uid`. If the entry is still dirty, e.g.
+     because the program crashed before marking it as uploaded, it is just
+     uploaded again.
+   - If the message `REV` is newer than the local one, fetch the message and
+     replace the local entry, clearing `dirty`. If the local entry was dirty,
+     i.e. its local changes are lost, log it. If the local entry is a
+     tombstone, whose `modified` time is the time of its deletion, it is
+     restored, which is logged too.
+   - Otherwise the local version wins. If the local entry is a tombstone,
+     record the message UID in `server_uid`, so that the push deletes it, as
+     for any tombstone. If not, mark the message as deleted and log that the
+     server version was ignored if the local entry is dirty.
+
+   Whenever the UID of the message containing an entry changes, the message
+   with the old UID, if known, is marked as deleted. Normally it was already
+   deleted by the client which uploaded the new version, but it could have
+   crashed before doing it.
+
+   Fetched messages which can't be parsed are skipped, after logging an
+   error.
+
+   If a fetched entry has the same name and group as a different local
+   entry, which happens when the same entry is created on several machines,
+   e.g. by autocollecting the same address, both of them are merged
+   together, as there can be only one entry with the given name in a group.
+   The entry with the smaller ID is kept and the other one is merged into it
+   using the same rules as for the import of `.adb` files (see below). The
+   other entry is deleted, both locally and on the server. If merging
+   changed the kept entry, its revision is set to the current time, but at
+   least one second after the revisions of both entries, so that it is
+   uploaded during the push and the other clients see it as a newer
+   version. All clients apply the same rules, so they end up with the same
+   merged entry.
 
 3. Get the list of all UIDs in the folder (`UID SEARCH ALL`, or `VANISHED`
-   with QRESYNC if the server supports it). Local entries which are not dirty
-   and whose `server_uid` is known (i.e. not 0) and no longer present were
-   deleted on another machine: delete them locally.
+   with QRESYNC if the server supports it). Local entries whose `server_uid`
+   is known (i.e. not 0) and no longer present were deleted on another
+   machine: delete them locally, unless they are dirty, in which case they
+   are kept, and uploaded again by the push, so that the local changes are
+   not lost, which is logged. Tombstones whose messages are not present any
+   more are removed.
+
+   If `last_uid` was 0, i.e. this is the first synchronization or the
+   `UIDVALIDITY` changed, all messages in the folder were checked during the
+   previous step, so the entries with `server_uid` 0 whose ID was not seen
+   are not present on the server any more either and are handled in the
+   same way. This is needed to detect the deletions done on other machines
+   after a `UIDVALIDITY` change.
 
 4. Expunge the messages marked as deleted and update `last_uid`.
 
@@ -431,7 +463,7 @@ message with its old UID was deleted.
    and records its UID, as described above. This avoids depending on the
    UIDPLUS extension, which `MailFolder::AppendMessage()` doesn't support.
    Then mark the message with the previous `server_uid`, if known, as
-   deleted, clear `dirty` and set `server_uid` to 0.
+   deleted and, only after this, clear `dirty` and set `server_uid` to 0.
 
 2. For each tombstone whose `server_uid` is known, mark its message as
    deleted and remove the row. The tombstones with `server_uid` 0 are kept
@@ -439,9 +471,14 @@ message with its old UID was deleted.
 
 3. Expunge the messages marked as deleted.
 
-If the program crashes between appending the new message and deleting the
-old one, the folder contains two messages for the same entry. This is fixed
-by the next pull, which keeps only the newest one.
+The entries are uploaded and the messages are deleted in batches of 100, to
+avoid doing a server round trip for each of them.
+
+If the program crashes between appending the new message and marking the
+entry as uploaded, the entry remains dirty, and the next pull finds the
+message with the same revision and records its UID, deleting the old
+message, if it still exists. The entry is then uploaded again, as it is
+still dirty, and the duplicate message is deleted by this push.
 
 ### Conflicts
 
@@ -450,6 +487,16 @@ entry, based on the `REV` values, which come from the clocks of the
 machines making the changes. This is enough for one person using several
 machines, but changes done to the same entry on two machines between two
 synchronizations lose the older one.
+
+The exception is a modification done on one machine to an entry deleted on
+another one: if the deletion is synchronized first, the tombstone doesn't
+exist any more when the modification is synchronized, so the modified entry
+is kept, and restored on the other machine, even if the deletion was more
+recent. This is preferable to losing the changes.
+
+Entries with the same name created in the same group on several machines
+are merged, as described in "Pull" above, instead of keeping just one of
+them.
 
 ### Groups and books
 
@@ -559,6 +606,11 @@ Mahogany doesn't have unit tests yet. A test program using Catch2, added as a
 submodule in `lib/catch2`, is built only if the new `BUILD_TESTS` CMake option
 is on. It is used for the vCard code and the SQLite provider, which can be
 tested without the GUI, using a temporary database.
+
+The synchronization algorithm is implemented in `adb/AdbSync.h` using an
+abstract interface for the server folder, which is implemented using
+`MailFolder` in the program and in memory in the tests, which simulate
+synchronizing two machines with the same folder.
 
 
 ## Implementation steps

@@ -9,6 +9,7 @@ add_executable(mtests
   AdbMessageTest.cpp
   AdbMigrateTest.cpp
   AdbSQLiteStoreTest.cpp
+  AdbSyncTest.cpp
   AdbVCardTest.cpp
   CClientStubs.cpp
   MimeDecodeTest.cpp
@@ -18,6 +19,7 @@ add_executable(mtests
   ${CMAKE_SOURCE_DIR}/src/adb/AdbMessage.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbMigrate.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbSQLiteStore.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbSync.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbVCard.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/VCard.cpp
   ${CMAKE_SOURCE_DIR}/src/classes/MObject.cpp
