@@ -2829,17 +2829,18 @@ MProgressInfo::MProgressInfo(wxWindow *parent,
    m_labelText = new wxStaticText(m_frame, -1, text);
    sizer->Add(m_labelText, 0, wxALIGN_CENTER_VERTICAL | (wxALL & ~wxRIGHT), 10);
 
-   // hack: use a long label for sizer calculations
-   m_labelValue = new wxStaticText(m_frame, -1, _("XXXXXX done"));
+   // reserve enough space for showing any realistic label value and use
+   // wxST_NO_AUTORESIZE to prevent it from becoming smaller
+   m_labelValue = new wxStaticText(m_frame, wxID_ANY, wxString(),
+                                   wxDefaultPosition, wxDefaultSize,
+                                   wxST_NO_AUTORESIZE);
+   m_labelValue->SetMinSize(m_labelValue->GetTextExtent(_("XXXXXX done")));
    sizer->Add(m_labelValue, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 10);
 
    m_frame->SetAutoLayout(true);
    m_frame->SetSizer(sizer);
    sizer->Fit(m_frame);
    sizer->SetSizeHints(m_frame);
-
-   // and then remove it
-   m_labelValue->SetLabel(wxEmptyString);
 
    m_frame->CentreOnParent();
    m_frame->Show();
