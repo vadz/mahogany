@@ -55,6 +55,7 @@
 #include "ConfigSource.h"
 #include "ConfigSourcesAll.h"
 
+#include <wx/evtloop.h>
 #include <wx/tipdlg.h>
 #include <wx/numdlg.h>
 #include <wx/statline.h>
@@ -2786,6 +2787,19 @@ extern wxChoice *CreateIdentCombo(wxWindow *parent)
 // MProgressInfo
 // ----------------------------------------------------------------------------
 
+// show the changes to the given progress window immediately
+static void UpdateProgressFrame(wxFrame *frame)
+{
+   frame->Refresh();
+   frame->Update();
+
+   // at least under GTK the window is only really shown and redrawn when the
+   // events are dispatched, so calling Update() is not enough, but handle only
+   // the UI events to avoid reentrancy problems
+   if ( wxEventLoopBase* const loop = wxEventLoopBase::GetActive() )
+      loop->YieldFor(wxEVT_CATEGORY_UI);
+}
+
 MProgressInfo::MProgressInfo(wxWindow *parent,
                              const String& text,
                              const String& title)
@@ -2845,24 +2859,21 @@ MProgressInfo::MProgressInfo(wxWindow *parent,
    m_frame->CentreOnParent();
    m_frame->Show();
 
-   m_frame->Update();
+   UpdateProgressFrame(m_frame);
 }
 
 void MProgressInfo::SetLabel(const wxString& label)
 {
    m_labelText->SetLabel(label);
 
-   // update the frame
-   m_frame->Refresh();
-   m_frame->Update();
+   UpdateProgressFrame(m_frame);
 }
 
 void MProgressInfo::SetValue(size_t numDone)
 {
    m_labelValue->SetLabel(wxString::Format(_("%zu done"), numDone));
 
-   m_frame->Refresh();
-   m_frame->Update();
+   UpdateProgressFrame(m_frame);
 }
 
 MProgressInfo::~MProgressInfo()

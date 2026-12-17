@@ -1174,7 +1174,6 @@ size_t ListFolderEventReceiver::AddAllFolders(MFolder *folder,
 
    m_progressInfo = new MProgressInfo(nullptr,
                                       _("Retrieving the folder list: "));
-   wxYieldIfNeeded(); // to show the frame
 
    (void)mailFolder->ListFolders
                      (
