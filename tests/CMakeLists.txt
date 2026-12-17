@@ -7,8 +7,10 @@
 add_executable(mtests
   main.cpp
   CClientStubs.cpp
+  MimeDecodeTest.cpp
 
   ${CMAKE_SOURCE_DIR}/src/classes/MObject.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/MimeDecode.cpp
 )
 
 target_include_directories(mtests
