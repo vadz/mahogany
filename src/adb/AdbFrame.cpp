@@ -73,6 +73,7 @@
 // our public interface
 #include "adb/AdbFrame.h"
 #include "adb/AdbMigrate.h"
+#include "adb/AdbSyncMail.h"
 
 #include <vector>
 
@@ -768,6 +769,9 @@ public:
     // import all the old .adb books into the local database
   void ImportOldAdbs();
 
+    // synchronize all the books in the local database with the server
+  void SyncBooks();
+
     // create a vCard from the current entry
   void ExportVCardEntry();
     // create a new entry from a vCard
@@ -799,6 +803,10 @@ private:
   // moves the selection to this entry, expanding the tree branches if
   // necessary. returns FALSE if entry not found.
   bool MoveSelection(const wxString& strEntry);
+
+  // select the root, to allow recreating the tree after this, and save all
+  // the changes to the books, returns false if saving failed
+  bool SaveAllAndSelectRoot();
 
   // set tree item's icon according to it's state
   void SetTreeItemIcon(const wxTreeItemId& id, wxAdbTree::ImageListImage icon);
@@ -2019,6 +2027,10 @@ void wxAdbEditFrame::OnMenuCommand(wxCommandEvent& event)
       ImportOldAdbs();
       break;
 
+    case WXMENU_ADBBOOK_SYNC:
+      SyncBooks();
+      break;
+
     case WXMENU_ADBBOOK_EXPORT:
       ExportAdb();
       break;
@@ -2292,27 +2304,32 @@ bool wxAdbEditFrame::ImportAdb()
   return ok;
 }
 
-void wxAdbEditFrame::ImportOldAdbs()
+bool wxAdbEditFrame::SaveAllAndSelectRoot()
 {
-  // select the root, which remains valid after recreating the tree below:
-  // this also saves the changes to the entry being currently edited, if any
-  const wxTreeItemId idOldSel = m_treeAdb->GetSelection();
+  // select the root, which remains valid after recreating the tree: this
+  // also saves the changes to the entry being currently edited, if any
   m_treeAdb->SelectItem(m_root->GetId());
   m_notebook->ChangeData(nullptr);
   m_current = m_root;
 
-  // the import reads the books from disk, so save all changes to them first
-  bool ok = true;
   size_t nCount = m_root->GetChildrenCount();
   for ( size_t n = 0; n < nCount; n++ ) {
     AdbTreeBook *book = (AdbTreeBook *)m_root->GetChild(n);
     if ( !book->Flush() ) {
       wxLogError(_("Failed to save the address book '%s'."), book->GetName());
-      ok = false;
-      break;
+      return false;
     }
   }
 
+  return true;
+}
+
+void wxAdbEditFrame::ImportOldAdbs()
+{
+  const wxTreeItemId idOldSel = m_treeAdb->GetSelection();
+
+  // the import reads the books from disk, so save all changes to them first
+  bool ok = SaveAllAndSelectRoot();
   if ( ok ) {
     // the import uses the list of books from the config, so update it too
     SaveSettings();
@@ -2342,6 +2359,35 @@ void wxAdbEditFrame::ImportOldAdbs()
 
   m_root->Refresh(*m_treeAdb);
   m_treeAdb->Expand(m_root->GetId());
+}
+
+void wxAdbEditFrame::SyncBooks()
+{
+  // remember the state of the tree to restore it after reloading it
+  m_strSelection = m_current->GetFullName();
+  m_astrBranches.Empty();
+  SaveExpandedBranches(m_root);
+
+  // synchronization uses the data in the database, so save all changes first
+  if ( !SaveAllAndSelectRoot() ) {
+    MoveSelection(m_strSelection);
+    return;
+  }
+
+  const bool ok = AdbSyncAllBooks(this);
+
+  // reload the books even if synchronization failed, as some of them could
+  // have been changed by it
+  m_root->Refresh(*m_treeAdb);
+
+  {
+    // don't complain about the entries which were deleted by synchronization
+    wxLogNull noLog;
+    RestoreSettings2();
+  }
+
+  if ( ok )
+    wxLogStatus(this, _("Address books synchronized."));
 }
 
 void wxAdbEditFrame::ExportVCardEntry()

@@ -109,6 +109,17 @@ struct AdbSyncResult
    int deletedOnServer = 0;
 
    bool operator==(const AdbSyncResult&) const = default;
+
+   /// Add the statistics of another synchronization to this one.
+   AdbSyncResult& operator+=(const AdbSyncResult& other)
+   {
+      uploaded += other.uploaded;
+      downloaded += other.downloaded;
+      deletedLocally += other.deletedLocally;
+      deletedOnServer += other.deletedOnServer;
+
+      return *this;
+   }
 };
 
 /**

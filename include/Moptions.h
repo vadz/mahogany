@@ -385,6 +385,7 @@ extern const MOption MP_AUTOCOLLECT_IGNORE_GENERATED;
 extern const MOption MP_INCFAX_SUPPORT;
 extern const MOption MP_INCFAX_DOMAINS;
 extern const MOption MP_ADB_SUBSTRINGEXPANSION;
+extern const MOption MP_ADB_SYNC_FOLDER;
 extern const MOption MP_FVIEW_FROM_REPLACE;
 extern const MOption MP_FROM_REPLACE_ADDRESSES;
 extern const MOption MP_MAX_MESSAGE_SIZE;
@@ -1174,6 +1175,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 
 /// Use substrings in address expansion?
 #define   MP_ADB_SUBSTRINGEXPANSION_NAME   "ExpandWithSubstring"
+/// Parent folder of the folders used for synchronizing the address books
+#define   MP_ADB_SYNC_FOLDER_NAME   "AdbSyncFolder"
 
 /** @name maximal amounts of data to retrieve from remote servers */
 //@{
@@ -2191,6 +2194,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 //@}
 /// Use substrings in address expansion?
 #define   MP_ADB_SUBSTRINGEXPANSION_DEFVAL 0L
+/// Parent folder of the folders used for synchronizing the address books
+#define   MP_ADB_SYNC_FOLDER_DEFVAL   ""
 
 /// replace "From" address with "To" in messages from oneself?
 #define MP_FVIEW_FROM_REPLACE_DEFVAL 0L

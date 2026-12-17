@@ -14,6 +14,7 @@
 #include "adb/AdbSync.h"
 
 class MFolder;
+class wxWindow;
 
 /**
    Synchronize the book with the given mail folder.
@@ -30,5 +31,25 @@ class MFolder;
 std::optional<AdbSyncResult> AdbSyncBookWithFolder(AdbSQLiteStore& store,
                                                    AdbSQLiteStore::Id book,
                                                    const MFolder *folder);
+
+/**
+   Synchronize all the SQLite address books with the server.
+
+   The books are synchronized with the subfolders of the folder specified by
+   MP_ADB_SYNC_FOLDER option, named after them, which are created if they
+   don't exist yet.
+
+   Failing to synchronize one of the books doesn't prevent synchronizing the
+   other ones.
+
+   In addition to the messages logged for each book by AdbSyncBook(), a
+   message with the total number of changes in all books is logged after
+   them if there were any.
+
+   @param parent the parent window for the progress indicator
+   @return true if all books were synchronized, false if synchronization is
+      not configured or if it failed for any book, after logging the error
+ */
+bool AdbSyncAllBooks(wxWindow *parent);
 
 #endif // M_ADB_ADBSYNCMAIL_H_

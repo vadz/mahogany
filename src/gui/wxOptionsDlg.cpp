@@ -614,13 +614,15 @@ enum ConfigFields
    ConfigField_RSFolderGroup,
    ConfigField_SyncStore,
    ConfigField_SyncRetrieve,
+   ConfigField_AdbSyncHelp,
+   ConfigField_AdbSyncFolder,
 #ifdef OS_WIN
    ConfigField_SyncSeparator,
    ConfigField_SyncConfigFileHelp,
    ConfigField_SyncConfigFile,
    ConfigField_SyncLast = ConfigField_SyncConfigFile,
 #else // !OS_WIN
-   ConfigField_SyncLast = ConfigField_SyncRetrieve,
+   ConfigField_SyncLast = ConfigField_AdbSyncFolder,
 #endif // OS_WIN/!OS_WIN
 
    // the end
@@ -1908,6 +1910,13 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
    { gettext_noop("Folder group to synchronise"), Field_Folder|Field_Global, ConfigField_RSFolders },
    { gettext_noop("&Store settings..."), Field_SubDlg | Field_Global, ConfigField_RSynchronise },
    { gettext_noop("&Retrieve settings..."), Field_SubDlg | Field_Global, ConfigField_RSynchronise },
+   { gettext_noop("\nAddress books can be synchronized with an IMAP server\n"
+                  "to use them on several machines. Each book is stored\n"
+                  "in its own subfolder of the IMAP folder below, named\n"
+                  "after the book and created if necessary. Leave it\n"
+                  "empty to not synchronize the address books."),
+                  Field_Message, -1 },
+   { gettext_noop("&Folder for address books"), Field_Folder | Field_Global | Field_AppWide, -1 },
 #ifdef OS_WIN
    { "\n\n",      Field_Message, -1 },
    { gettext_noop("If a non empty filename is specified here, Mahogany uses\n"
@@ -2386,6 +2395,8 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_SYNC_FOLDERGROUP),
    CONFIG_NONE(),
    CONFIG_NONE(),
+   CONFIG_NONE(),
+   CONFIG_ENTRY(MP_ADB_SYNC_FOLDER),
 #ifdef OS_WIN
    CONFIG_NONE(), // separator
    CONFIG_NONE(), // help for config file setting

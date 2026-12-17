@@ -237,7 +237,9 @@ configured by a new option, `MP_ADB_SYNC_FOLDER`, containing the name of a
 folder in Mahogany folder tree. The folders for the books are created as its
 subfolders, named after the books, e.g. `Contacts/Personal`, and are opened
 using `MailFolder::OpenFolder()`, which reuses the existing server settings,
-login and TLS handling.
+login and TLS handling. The parent folder must be an IMAP folder, and the
+subfolders are added to the folder tree and created on the server when they
+don't exist yet.
 
 The name of the folder used for the book is stored in `server_folder`. If
 it changes, e.g. because `MP_ADB_SYNC_FOLDER` was changed, the
@@ -370,12 +372,17 @@ between them and the entry data in `adb/AdbVCard.h`.
 
 Synchronization of a book consists of a pull, followed by a push, followed by
 another pull. It runs at startup, after local changes (with a delay, to group
-several changes together), periodically, and before exiting. It uses the
-existing `MailFolder` API.
+several changes together), periodically, and before exiting, and can also be
+run manually using "Book|Synchronize" command in the ADB editor, which
+synchronizes all books. It uses `MailFolderCC` functions working efficiently
+with big folders, without retrieving the headers of all messages.
 
 When synchronization completes, it logs a message with the number of entries
 uploaded to and downloaded from the server, and deleted locally or on the
-server, if any of them is non-zero.
+server, if any of them is non-zero. When all books are synchronized, another
+message with the totals for all of them is logged after the messages for the
+individual books, so that it's shown as the main message when the log is
+shown in a dialog, while the messages for each book are in its details.
 
 Unusual situations described below don't prevent synchronization from
 continuing, but are logged, so that it's possible to understand what happened

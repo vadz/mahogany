@@ -551,6 +551,8 @@ static const MenuItemInfo g_aMenuItems[] =
                                      gettext_noop("Export entry to a vCard file"), wxITEM_NORMAL },
    { WXMENU_SUBMENU,       "", "", wxITEM_NORMAL },
    { WXMENU_SEPARATOR,     "",                  ""                         , wxITEM_NORMAL },
+   { WXMENU_ADBBOOK_SYNC,  gettext_noop("&Synchronize"), gettext_noop("Synchronize the address books with the server"), wxITEM_NORMAL },
+   { WXMENU_SEPARATOR,     "",                  ""                         , wxITEM_NORMAL },
 #ifdef DEBUG
    { WXMENU_ADBBOOK_FLUSH, "&Flush",                       "Save changes to disk"                         , wxITEM_NORMAL },
    { WXMENU_SEPARATOR,     "",                  ""                         , wxITEM_NORMAL },
