@@ -348,6 +348,10 @@ if(USE_PYTHON)
       ${wxWidgets_LIBRARIES}
   )
 
+  # This must be consistent with the main target, as the layout of MObject and
+  # all the classes deriving from it depends on whether DEBUG is defined.
+  target_compile_definitions(mahogany_python PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+
   target_link_libraries(mahogany PRIVATE mahogany_python)
 endif()
 
@@ -368,6 +372,12 @@ target_include_directories(mahogany
   PRIVATE
     ${CMAKE_BINARY_DIR}/include
     ${CMAKE_SOURCE_DIR}/include
+)
+
+# Enable the extra checks and diagnostics in debug builds, but only in our own
+# C++ code and not in the third party twofish2.c.
+target_compile_definitions(mahogany PRIVATE
+  $<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:DEBUG>
 )
 
 # Compiler/platform-specific compilation options
