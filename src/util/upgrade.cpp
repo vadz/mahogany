@@ -3532,8 +3532,6 @@ void SetupMinimalConfig(void)
    // blocking in it
    MProgressInfo proginfo(nullptr, _("One time only environment setup..."));
 
-   wxYield(); // to show proginfo
-
    Profile *profile = mApplication->GetProfile();
 
    if( strutil_isempty(READ_APPCONFIG(MP_USERNAME)) )
