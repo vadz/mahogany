@@ -384,6 +384,12 @@ message with the totals for all of them is logged after the messages for the
 individual books, so that it's shown as the main message when the log is
 shown in a dialog, while the messages for each book are in its details.
 
+While synchronization runs, a progress dialog shows the book being
+synchronized and the current step: checking the messages on the server, or
+downloading, uploading or deleting entries, with the number of entries done.
+It is updated after each batch of entries (see "Push" below), as
+`AdbSyncBook()` reports its progress using an optional callback.
+
 Unusual situations described below don't prevent synchronization from
 continuing, but are logged, so that it's possible to understand what happened
 later. Like the summary message, they are logged as normal messages, shown in

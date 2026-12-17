@@ -21,13 +21,14 @@
 #ifndef  USE_PCH
 #  include "Mcommon.h"
 
+#  include "MApplication.h"
 #  include "Mdefaults.h"
 
 #  include <wx/log.h>
 #  include <wx/utils.h>
 #endif //USE_PCH
 
-#include <wx/evtloop.h>
+#include <wx/progdlg.h>
 
 #include "adb/AdbSyncMail.h"
 #include "adb/ProvSQLite.h"
@@ -37,7 +38,6 @@
 #include "MailFolderCC.h"
 #include "Moptions.h"
 
-#include "gui/wxMDialogs.h"
 
 // ============================================================================
 // implementation
@@ -179,9 +179,11 @@ MFolder *GetOrCreateBookFolder(const MFolder& parent, const String& bookName)
 }
 
 // Synchronize the book with its folder under the given parent.
-std::optional<AdbSyncResult> SyncBookWithFolderUnder(AdbSQLiteStore& store,
-                             AdbSQLiteStore::Id book,
-                             const MFolder& parent)
+std::optional<AdbSyncResult>
+SyncBookWithFolderUnder(AdbSQLiteStore& store,
+                        AdbSQLiteStore::Id book,
+                        const MFolder& parent,
+                        const AdbSyncProgress& progress)
 {
    const String bookName = store.GetBookName(book);
 
@@ -213,14 +215,95 @@ std::optional<AdbSyncResult> SyncBookWithFolderUnder(AdbSQLiteStore& store,
          return std::nullopt;
    }
 
-   return AdbSyncBookWithFolder(store, book, folder);
+   return AdbSyncBookWithFolder(store, book, folder, progress);
 }
+
+// Progress dialog shown while synchronizing the books.
+class SyncProgressDialog
+{
+public:
+   explicit SyncProgressDialog(wxWindow *parent)
+      : m_dialog(_("Synchronizing address books"),
+                 _("Synchronizing address books..."),
+                 PROGRESS_RANGE,
+                 parent,
+                 wxPD_APP_MODAL | wxPD_ELAPSED_TIME)
+   {
+   }
+
+   SyncProgressDialog(const SyncProgressDialog&) = delete;
+   SyncProgressDialog& operator=(const SyncProgressDialog&) = delete;
+
+   // Called before starting to synchronize the book with the given name.
+   void StartBook(const String& name)
+   {
+      m_book = name;
+
+      m_dialog.Pulse(String::Format(_("Synchronizing address book "
+                                      "\"%s\"..."),
+                                    m_book));
+   }
+
+   // Called with the progress of the current book.
+   void Update(AdbSyncStep step, size_t done, size_t total)
+   {
+      String fmt;
+      switch ( step )
+      {
+         case AdbSyncStep::Check:
+            m_dialog.Pulse(String::Format(_("Checking address book \"%s\" "
+                                            "on the server..."),
+                                          m_book));
+            return;
+
+         case AdbSyncStep::Download:
+            fmt = _("Downloading entries of address book \"%s\": "
+                    "%zu of %zu");
+            break;
+
+         case AdbSyncStep::Upload:
+            fmt = _("Uploading entries of address book \"%s\": %zu of %zu");
+            break;
+
+         case AdbSyncStep::Delete:
+            fmt = _("Deleting entries of address book \"%s\" from the "
+                    "server: %zu of %zu");
+            break;
+      }
+
+      // Never reach the maximum value, as the dialog would either be hidden
+      // or would wait for the user to close it if we did, and we reuse it
+      // for all the steps.
+      int value = 0;
+      if ( total )
+      {
+         value = std::min(static_cast<int>(done * PROGRESS_RANGE / total),
+                          PROGRESS_RANGE - 1);
+      }
+
+      m_dialog.Update(value, String::Format(fmt, m_book, done, total));
+   }
+
+private:
+   static constexpr int PROGRESS_RANGE = 100;
+
+   // Forbid background processing, e.g. checking for new mail on timer,
+   // while synchronizing, as this could result in reentrant c-client calls.
+   MAppCriticalSection m_appCS;
+
+   wxProgressDialog m_dialog;
+
+   // Name of the book being synchronized.
+   String m_book;
+};
 
 } // anonymous namespace
 
-std::optional<AdbSyncResult> AdbSyncBookWithFolder(AdbSQLiteStore& store,
-                                                   AdbSQLiteStore::Id book,
-                                                   const MFolder *folder)
+std::optional<AdbSyncResult>
+AdbSyncBookWithFolder(AdbSQLiteStore& store,
+                      AdbSQLiteStore::Id book,
+                      const MFolder *folder,
+                      const AdbSyncProgress& progress)
 {
    CHECK( folder, std::nullopt, "null folder" );
 
@@ -246,7 +329,7 @@ std::optional<AdbSyncResult> AdbSyncBookWithFolder(AdbSQLiteStore& store,
 
    MailSyncFolder syncFolder(*mfCC);
 
-   return AdbSyncBook(store, book, syncFolder);
+   return AdbSyncBook(store, book, syncFolder, progress);
 }
 
 bool AdbSyncAllBooks(wxWindow *parent)
@@ -275,28 +358,27 @@ bool AdbSyncAllBooks(wxWindow *parent)
 
    wxBusyCursor busyCursor;
 
-   MProgressInfo progress(parent,
-                          _("Synchronizing address books..."),
-                          _("Synchronizing address books"));
-
-   // Only process the events needed to redraw the windows, user input is
-   // deferred until the synchronization ends.
-   const auto showProgress = []()
+   SyncProgressDialog dialog(parent);
+   const AdbSyncProgress progress =
+      [&dialog](AdbSyncStep step, size_t done, size_t total)
    {
-      if ( wxEventLoopBase* const loop = wxEventLoopBase::GetActive() )
-         loop->YieldFor(wxEVT_CATEGORY_UI);
+      dialog.Update(step, done, total);
    };
-
-   showProgress();
 
    bool ok = true;
    AdbSyncResult total;
-   size_t numDone = 0;
    for ( const auto& name : store->GetBookNames() )
    {
+      dialog.StartBook(name);
+
       std::optional<AdbSyncResult> result;
       if ( const auto book = store->FindBook(name) )
-         result = SyncBookWithFolderUnder(*store, *book, *parentFolder);
+      {
+         result = SyncBookWithFolderUnder(*store,
+                                          *book,
+                                          *parentFolder,
+                                          progress);
+      }
 
       if ( result )
       {
@@ -308,9 +390,6 @@ bool AdbSyncAllBooks(wxWindow *parent)
                     name);
          ok = false;
       }
-
-      progress.SetValue(++numDone);
-      showProgress();
    }
 
    // The changes in each book were already logged by AdbSyncBook(), but

@@ -122,6 +122,38 @@ struct AdbSyncResult
    }
 };
 
+/// Step of the synchronization, used for reporting its progress.
+enum class AdbSyncStep
+{
+   /// Retrieving the information about the messages on the server.
+   Check,
+
+   /// Downloading the entries changed on the server.
+   Download,
+
+   /// Uploading the entries changed locally.
+   Upload,
+
+   /// Deleting the messages of the entries deleted locally from the server.
+   Delete
+};
+
+/**
+   Callback used for reporting the synchronization progress.
+
+   For AdbSyncStep::Check, which consists of a single server command, it is
+   only called before this command, with both @a done and @a total being 0.
+
+   For the other steps, it is called only if there is something to do, once
+   before starting the step, with @a done being 0, and then after processing
+   each batch of entries, with @a done eventually becoming equal to @a total.
+
+   The steps may be repeated, as synchronization consists of several pulls
+   and pushes.
+ */
+using AdbSyncProgress =
+   std::function<void (AdbSyncStep step, size_t done, size_t total)>;
+
 /**
    Synchronize the book with the given folder.
 
@@ -135,11 +167,14 @@ struct AdbSyncResult
    A message summarizing the changes, if there were any, and the conflicts
    are logged using wxLogMessage().
 
+   @param progress optional callback for reporting the progress
    @return the statistics of the synchronization or nothing on error, after
       logging it
  */
-std::optional<AdbSyncResult> AdbSyncBook(AdbSQLiteStore& store,
-                                         AdbSQLiteStore::Id book,
-                                         AdbSyncFolder& folder);
+std::optional<AdbSyncResult>
+AdbSyncBook(AdbSQLiteStore& store,
+            AdbSQLiteStore::Id book,
+            AdbSyncFolder& folder,
+            const AdbSyncProgress& progress = AdbSyncProgress());
 
 #endif // M_ADB_ADBSYNC_H_

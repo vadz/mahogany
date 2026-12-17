@@ -285,9 +285,10 @@ public:
    AdbSQLiteStore& GetStore() const { return *m_store; }
    Id GetBook() const { return m_book; }
 
-   AdbSyncResult Sync(MemoryFolder& folder)
+   AdbSyncResult Sync(MemoryFolder& folder,
+                      const AdbSyncProgress& progress = AdbSyncProgress())
    {
-      const auto result = AdbSyncBook(*m_store, m_book, folder);
+      const auto result = AdbSyncBook(*m_store, m_book, folder, progress);
       REQUIRE( result );
       return *result;
    }
@@ -766,18 +767,80 @@ TEST_CASE_METHOD(SyncFixture, "AdbSync::Merge", "[adb][sync]")
 
 TEST_CASE_METHOD(SyncFixture, "AdbSync::Many", "[adb][sync]")
 {
+   // Record the progress reports as strings for easy comparison.
+   std::vector<std::string> steps;
+   const auto progress = [&steps](AdbSyncStep step, size_t done, size_t total)
+   {
+      std::string s;
+      switch ( step )
+      {
+         case AdbSyncStep::Check:    s = "check"; break;
+         case AdbSyncStep::Download: s = "download"; break;
+         case AdbSyncStep::Upload:   s = "upload"; break;
+         case AdbSyncStep::Delete:   s = "delete"; break;
+      }
+
+      if ( total )
+         s += " " + std::to_string(done) + "/" + std::to_string(total);
+
+      steps.push_back(s);
+   };
+
    const int count = 250;
    for ( int n = 0; n < count; n++ )
       a.Add(MakeEntry(String::Format("entry%d", n), n + 1));
 
-   CHECK( a.Sync(folder) == Result(count, 0) );
+   CHECK( a.Sync(folder, progress) == Result(count, 0) );
    CHECK( folder.GetAppendCallsCount() == 3 );
    CHECK( folder.GetCount() == count );
    CHECK( a.IsClean() );
 
-   CHECK( b.Sync(folder) == Result(0, count) );
+   // There are two checks in each pull and the second pull is done because
+   // the entries were uploaded.
+   CHECK( steps == std::vector<std::string>{
+                     "check",
+                     "check",
+                     "upload 0/250",
+                     "upload 100/250",
+                     "upload 200/250",
+                     "upload 250/250",
+                     "check",
+                     "check",
+                  } );
+
+   steps.clear();
+   CHECK( b.Sync(folder, progress) == Result(0, count) );
    CHECK( b.GetSyncEntriesCount() == count );
    CHECK( b.IsClean() );
+
+   CHECK( steps == std::vector<std::string>{
+                     "check",
+                     "download 0/250",
+                     "download 100/250",
+                     "download 200/250",
+                     "download 250/250",
+                     "check",
+                  } );
+
+   SECTION("Delete")
+   {
+      clock.Advance();
+      for ( int n = 0; n < 150; n++ )
+         b.Delete(String::Format("entry%d", n));
+
+      steps.clear();
+      CHECK( b.Sync(folder, progress) == Result(0, 0, 0, 150) );
+      CHECK( steps == std::vector<std::string>{
+                        "check",
+                        "check",
+                        "delete 0/150",
+                        "delete 100/150",
+                        "delete 150/150",
+                     } );
+
+      CHECK( a.Sync(folder) == Result(0, 0, 150, 0) );
+      CHECK( folder.GetCount() == count - 150 );
+   }
 
    CheckNothingToDo();
 }

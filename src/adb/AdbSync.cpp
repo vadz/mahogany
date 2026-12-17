@@ -80,32 +80,18 @@ time_t GetMergedRevision(const AdbEntryData& data1, const AdbEntryData& data2)
    return rev;
 }
 
-// Call the function for each batch of at most SYNC_BATCH_SIZE elements of
-// the vector, stop and return false if it returns false.
-template <typename T, typename F>
-bool ForEachBatch(const std::vector<T>& all, const F& func)
-{
-   for ( size_t start = 0; start < all.size(); start += SYNC_BATCH_SIZE )
-   {
-      const auto first = all.begin() + start;
-      const auto last = all.begin() +
-                           std::min(start + SYNC_BATCH_SIZE, all.size());
-
-      if ( !func(std::vector<T>(first, last)) )
-         return false;
-   }
-
-   return true;
-}
-
 // Class doing the actual work of AdbSyncBook().
 class BookSynchronizer
 {
 public:
-   BookSynchronizer(AdbSQLiteStore& store, Id book, AdbSyncFolder& folder)
+   BookSynchronizer(AdbSQLiteStore& store,
+                    Id book,
+                    AdbSyncFolder& folder,
+                    const AdbSyncProgress& progress)
       : m_store(store),
         m_book(book),
-        m_folder(folder)
+        m_folder(folder),
+        m_progress(progress)
    {
    }
 
@@ -156,10 +142,45 @@ private:
    // Return the name of the local entry for the log messages.
    String GetLocalEntryName(const SyncEntry& entry) const;
 
+   // Report the progress if we have a callback for it.
+   void ReportProgress(AdbSyncStep step, size_t done = 0, size_t total = 0)
+   {
+      if ( m_progress )
+         m_progress(step, done, total);
+   }
+
+   // Call the function for each batch of at most SYNC_BATCH_SIZE elements
+   // of the vector, stop and return false if it returns false.
+   //
+   // Also report the progress of the given step before the first batch and
+   // after each of them.
+   template <typename T, typename F>
+   bool ForEachBatch(AdbSyncStep step, const std::vector<T>& all, const F& func)
+   {
+      const size_t total = all.size();
+      if ( !total )
+         return true;
+
+      ReportProgress(step, 0, total);
+
+      for ( size_t start = 0; start < total; start += SYNC_BATCH_SIZE )
+      {
+         const size_t end = std::min(start + SYNC_BATCH_SIZE, total);
+
+         if ( !func(std::vector<T>(all.begin() + start, all.begin() + end)) )
+            return false;
+
+         ReportProgress(step, end, total);
+      }
+
+      return true;
+   }
+
 
    AdbSQLiteStore& m_store;
    const Id m_book;
    AdbSyncFolder& m_folder;
+   const AdbSyncProgress& m_progress;
 
    AdbSQLiteStore::BookSyncState m_state;
    AdbSyncResult m_result;
@@ -220,6 +241,8 @@ bool BookSynchronizer::CheckUIDValidity()
 
 bool BookSynchronizer::Pull()
 {
+   ReportProgress(AdbSyncStep::Check);
+
    if ( !CheckUIDValidity() )
       return false;
 
@@ -333,6 +356,8 @@ bool BookSynchronizer::Pull()
          seenIds.insert(id);
    }
 
+   ReportProgress(AdbSyncStep::Check);
+
    if ( !CheckDeleted(m_state.lastUid == 0 ? &seenIds : nullptr) )
       return false;
 
@@ -347,7 +372,7 @@ bool BookSynchronizer::Pull()
 bool
 BookSynchronizer::DownloadAll(const std::vector<PendingDownload>& downloads)
 {
-   return ForEachBatch(downloads,
+   return ForEachBatch(AdbSyncStep::Download, downloads,
       [this](const std::vector<PendingDownload>& batch)
       {
          std::unordered_map<ServerUid, const PendingDownload*> byUid;
@@ -591,7 +616,7 @@ bool BookSynchronizer::Push()
       }
    }
 
-   const bool uploaded = ForEachBatch(toUpload,
+   const bool uploaded = ForEachBatch(AdbSyncStep::Upload, toUpload,
       [this](const std::vector<SyncEntry>& batch)
       {
          std::vector<std::string> messages;
@@ -640,7 +665,7 @@ bool BookSynchronizer::Push()
    if ( !uploaded )
       return false;
 
-   const bool deleted = ForEachBatch(toDelete,
+   const bool deleted = ForEachBatch(AdbSyncStep::Delete, toDelete,
       [this](const std::vector<SyncEntry>& batch)
       {
          std::vector<ServerUid> uids;
@@ -718,11 +743,13 @@ String BookSynchronizer::GetLocalEntryName(const SyncEntry& entry) const
 
 } // anonymous namespace
 
-std::optional<AdbSyncResult> AdbSyncBook(AdbSQLiteStore& store,
-                                         AdbSQLiteStore::Id book,
-                                         AdbSyncFolder& folder)
+std::optional<AdbSyncResult>
+AdbSyncBook(AdbSQLiteStore& store,
+            AdbSQLiteStore::Id book,
+            AdbSyncFolder& folder,
+            const AdbSyncProgress& progress)
 {
-   const auto result = BookSynchronizer(store, book, folder).Run();
+   const auto result = BookSynchronizer(store, book, folder, progress).Run();
    if ( !result )
       return std::nullopt;
 

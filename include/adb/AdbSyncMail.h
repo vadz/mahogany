@@ -25,12 +25,15 @@ class wxWindow;
    Only the folders handled by c-client, i.e. IMAP and local ones, can be
    used for synchronization.
 
+   @param progress optional callback for reporting the progress
    @return the synchronization statistics or nothing on error, after
       logging it
  */
-std::optional<AdbSyncResult> AdbSyncBookWithFolder(AdbSQLiteStore& store,
-                                                   AdbSQLiteStore::Id book,
-                                                   const MFolder *folder);
+std::optional<AdbSyncResult>
+AdbSyncBookWithFolder(AdbSQLiteStore& store,
+                      AdbSQLiteStore::Id book,
+                      const MFolder *folder,
+                      const AdbSyncProgress& progress = AdbSyncProgress());
 
 /**
    Synchronize all the SQLite address books with the server.
