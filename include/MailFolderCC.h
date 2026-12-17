@@ -23,6 +23,10 @@
 
 #include <wx/fontenc.h>    // for wxFontEncoding
 
+#include <functional>
+#include <string>
+#include <vector>
+
 // fwd decls
 class ASMailFolder;
 class MailFolderCC;
@@ -218,6 +222,60 @@ public:
    //@}
 
    char GetFolderDelimiter() const override;
+
+   /**
+      @name Low level functions used for address books synchronization.
+
+      These functions are not part of MailFolder interface as they are only
+      needed for the real (i.e. not virtual) folders and are designed to be
+      efficient even for big IMAP folders, which is why they work with the
+      UIDs and the raw message texts.
+
+      All of them log the errors and return false or UID_ILLEGAL on error.
+    */
+   //@{
+
+   /// Return the UIDVALIDITY value of the folder.
+   UIdType GetUIDValidity() const;
+
+   /// Get the UIDs of all messages in the folder, in increasing order.
+   bool GetAllUIDs(UIdArray& uids) const;
+
+   /// Function called by GetMessageIdsAfter() for each message.
+   using MessageIdCallback =
+      std::function<void (UIdType uid, const char *messageId)>;
+
+   /**
+      Get the Message-IDs of all messages with UIDs greater than the given one.
+
+      The envelopes of all messages are retrieved using a single request to
+      the server, so this is much more efficient than getting the headers of
+      each message.
+
+      The callback is called for each message in the increasing UID order,
+      the message ID is null if the message doesn't have any.
+    */
+   bool GetMessageIdsAfter(UIdType uidAfter,
+                           const MessageIdCallback& callback) const;
+
+   /**
+      Get the full text of the message, as is, without marking it as seen.
+    */
+   bool GetRawMessage(UIdType uid, std::string& text) const;
+
+   /**
+      Append the messages, which must use CRLF line endings, to the folder.
+
+      If the server supports MULTIAPPEND extension (RFC 3502), all messages
+      are appended using a single command.
+
+      @param messages the message texts
+      @param flags the flags to set for all messages, combination of
+         MailFolder::MSG_STAT_xxx constants
+    */
+   bool AppendRawMessages(const std::vector<std::string>& messages,
+                          int flags);
+   //@}
 
    // unused for now
 #if 0
@@ -486,6 +544,9 @@ private:
 
    /// the number of messages as we know it
    MsgnoType m_nMessages;
+
+   /// the number of messages expunged since the folder was opened
+   unsigned long m_countExpunged = 0;
 
    /// last seen UID
    UIdType m_uidLast;
