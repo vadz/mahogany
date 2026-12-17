@@ -420,6 +420,9 @@
     <ClCompile Include="src\adb\AdbSync.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\AdbSyncMail.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbVCard.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
