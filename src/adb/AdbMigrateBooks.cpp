@@ -44,7 +44,6 @@
 #include "adb/ProvSQLite.h"
 
 #include <wx/confbase.h>
-#include <wx/evtloop.h>
 #include <wx/filename.h>
 #include <wx/utils.h>
 
@@ -188,10 +187,6 @@ private:
    // Update the configuration to use the new books.
    void UpdateConfig();
 
-   // Show the changes to the progress indicator: this is needed because the
-   // event loop doesn't run during the migration.
-   static void ShowProgress();
-
    wxFrame * const m_parent;
 
    RefCounter<AdbDataProvider> m_provider;
@@ -334,18 +329,8 @@ bool AdbBooksMigrator::MigrateBook(AdbSQLiteStore& store,
                            if ( ++m_numEntries % 100 == 0 )
                            {
                               m_progress->SetValue(m_numEntries);
-                              ShowProgress();
                            }
                          });
-}
-
-/* static */
-void AdbBooksMigrator::ShowProgress()
-{
-   // Only process the events needed to redraw the windows, user input is
-   // deferred until the migration ends.
-   if ( wxEventLoopBase* const loop = wxEventLoopBase::GetActive() )
-      loop->YieldFor(wxEVT_CATEGORY_UI);
 }
 
 void AdbBooksMigrator::UpdateConfig()
@@ -499,7 +484,6 @@ bool AdbBooksMigrator::Run(bool fromEditor)
                      _("Importing address book entries..."),
                      _("Importing address books")
                    );
-      ShowProgress();
 
       for ( const auto& book : m_books )
       {
