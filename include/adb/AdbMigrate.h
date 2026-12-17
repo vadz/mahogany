@@ -130,9 +130,10 @@ bool AdbAddOrMergeEntry(AdbSQLiteStore& store,
    Migrate all entries of the given book to the SQLite book with the given
    name.
 
-   The SQLite book is created if it doesn't exist yet, in which case the
-   title and description of the old book are copied to it, if they're set.
-   Otherwise the entries are merged into the existing book.
+   The SQLite book is created if it doesn't exist yet, otherwise the entries
+   are merged into the existing book. The title and description of the old
+   book are copied to the SQLite book if they're set in the former but not
+   in the latter.
 
    All changes are done in a single transaction, so either all entries are
    migrated or none of them are.

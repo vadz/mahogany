@@ -41,6 +41,7 @@
 #include "adb/AdbFrame.h"
 #include "adb/AdbManager.h"
 #include "adb/AdbMigrate.h"
+#include "adb/AdbSyncMail.h"
 #include "adb/ProvSQLite.h"
 
 #include <wx/confbase.h>
@@ -186,6 +187,13 @@ private:
 
    // Update the configuration to use the new books.
    void UpdateConfig();
+
+   // Create the SQLite books to import into if they don't exist yet and
+   // synchronize them with the server.
+   bool SyncBeforeImport(AdbSQLiteStore& store);
+
+   // Return the names of the SQLite books to import into.
+   std::vector<String> GetNewNames() const;
 
    wxFrame * const m_parent;
 
@@ -379,6 +387,32 @@ void AdbBooksMigrator::UpdateConfig()
       manager->ClearCache();
 }
 
+std::vector<String> AdbBooksMigrator::GetNewNames() const
+{
+   std::vector<String> names;
+   names.reserve(m_books.size());
+   for ( const auto& book : m_books )
+      names.push_back(book.newName);
+
+   return names;
+}
+
+bool AdbBooksMigrator::SyncBeforeImport(AdbSQLiteStore& store)
+{
+   // Downloading the entries already uploaded from another machine before
+   // importing allows the import to merge the entries into them, using the
+   // e-mail addresses, and to only change the entries if they really differ,
+   // instead of uploading all the entries again and merging them by name
+   // during the synchronization.
+   for ( const auto& book : m_books )
+   {
+      if ( !store.FindBook(book.newName) && !store.CreateBook(book.newName) )
+         return false;
+   }
+
+   return AdbSyncBooks(m_parent, GetNewNames());
+}
+
 bool AdbBooksMigrator::Run(bool fromEditor)
 {
    if ( !fromEditor && IsAdbFrameShown() )
@@ -447,32 +481,48 @@ bool AdbBooksMigrator::Run(bool fromEditor)
    for ( const auto& book : m_books )
       list << "    " << book.path << '\n';
 
-   if ( !MDialog_YesNoDialog
-         (
-            String::Format
-            (
-               _("The following address books will be imported into the "
-                 "local database:\n"
-                 "\n"
-                 "%s"
-                 "\n"
-                 "The original files won't be modified and the program "
-                 "settings will be changed to use the imported address "
-                 "books only if the import succeeds.\n"
-                 "\n"
-                 "Continue?"),
-               list
-            ),
-            m_parent,
-            _("Import address books")
-         ) )
+   const bool sync = AdbIsSyncConfigured();
+
+   String question = String::Format
+                     (
+                        _("The following address books will be imported "
+                          "into the local database:\n"
+                          "\n"
+                          "%s"
+                          "\n"
+                          "The original files won't be modified and the "
+                          "program settings will be changed to use the "
+                          "imported address books only if the import "
+                          "succeeds.\n"
+                          "\n"),
+                        list
+                     );
+
+   if ( sync )
    {
-      return false;
+      question << _("As address books synchronization is configured, the "
+                    "address books will be synchronized with the server "
+                    "before importing them, to merge the imported entries "
+                    "with the existing ones, and after it, to upload the "
+                    "changes.\n"
+                    "\n");
    }
+
+   question << _("Continue?");
+
+   if ( !MDialog_YesNoDialog(question, m_parent, _("Import address books")) )
+      return false;
 
    const auto store = GetSQLiteAdbStore();
    if ( !store )
       return false;
+
+   if ( sync && !SyncBeforeImport(*store) )
+   {
+      wxLogError(_("The address books were not imported because they "
+                   "couldn't be synchronized with the server."));
+      return false;
+   }
 
    bool ok = true;
    {
@@ -507,6 +557,13 @@ bool AdbBooksMigrator::Run(bool fromEditor)
    }
 
    UpdateConfig();
+
+   if ( sync && !AdbSyncBooks(m_parent, GetNewNames()) )
+   {
+      wxLogWarning(_("The imported address books couldn't be uploaded to "
+                     "the server, this will be retried during the next "
+                     "synchronization."));
+   }
 
    String msg;
    msg << _("The address books were imported into the local database.")

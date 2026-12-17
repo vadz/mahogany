@@ -332,7 +332,12 @@ AdbSyncBookWithFolder(AdbSQLiteStore& store,
    return AdbSyncBook(store, book, syncFolder, progress);
 }
 
-bool AdbSyncAllBooks(wxWindow *parent)
+bool AdbIsSyncConfigured()
+{
+   return !READ_APPCONFIG_TEXT(MP_ADB_SYNC_FOLDER).empty();
+}
+
+bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
 {
    const String parentName = READ_APPCONFIG_TEXT(MP_ADB_SYNC_FOLDER);
    if ( parentName.empty() )
@@ -367,7 +372,7 @@ bool AdbSyncAllBooks(wxWindow *parent)
 
    bool ok = true;
    AdbSyncResult total;
-   for ( const auto& name : store->GetBookNames() )
+   for ( const auto& name : names )
    {
       dialog.StartBook(name);
 
@@ -378,6 +383,10 @@ bool AdbSyncAllBooks(wxWindow *parent)
                                           *book,
                                           *parentFolder,
                                           progress);
+      }
+      else
+      {
+         wxLogError(_("Address book \"%s\" doesn't exist."), name);
       }
 
       if ( result )
@@ -407,4 +416,13 @@ bool AdbSyncAllBooks(wxWindow *parent)
    }
 
    return ok;
+}
+
+bool AdbSyncAllBooks(wxWindow *parent)
+{
+   const auto store = GetSQLiteAdbStore();
+   if ( !store )
+      return false;
+
+   return AdbSyncBooks(parent, store->GetBookNames());
 }

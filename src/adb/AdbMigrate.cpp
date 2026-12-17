@@ -493,29 +493,32 @@ bool AdbMigrateBook(AdbSQLiteStore& store,
    AdbSQLiteStore::Transaction transaction(store);
 
    // Reuse the existing book, which could have been created by a previous
-   // migration, possibly on another machine, as the entries are merged.
+   // migration or before downloading its entries from the server, as the
+   // entries are merged.
    auto bookId = store.FindBook(newName);
    if ( !bookId )
    {
       bookId = store.CreateBook(newName);
       if ( !bookId )
          return false;
+   }
 
-      // Only copy the title and the description if they are explicitly set
-      // and are not the defaults provided by the native provider.
-      const String title = book.GetName();
-      if ( title != book.GetFileName() )
-      {
-         if ( !store.SetBookTitle(*bookId, title) )
-            return false;
-      }
+   // Only copy the title and the description if they are explicitly set
+   // and are not the defaults provided by the native provider, and if they
+   // are not set in the SQLite book yet, to merge them like the entries.
+   const String title = book.GetName();
+   if ( title != book.GetFileName() && store.GetBookTitle(*bookId).empty() )
+   {
+      if ( !store.SetBookTitle(*bookId, title) )
+         return false;
+   }
 
-      const String desc = book.GetDescription();
-      if ( desc != wxFileName(book.GetFileName()).GetName() )
-      {
-         if ( !store.SetBookDescription(*bookId, desc) )
-            return false;
-      }
+   const String desc = book.GetDescription();
+   if ( desc != wxFileName(book.GetFileName()).GetName() &&
+         store.GetBookDescription(*bookId).empty() )
+   {
+      if ( !store.SetBookDescription(*bookId, desc) )
+         return false;
    }
 
    if ( !MigrateGroup(store, *bookId, &book, String(), options, stats,

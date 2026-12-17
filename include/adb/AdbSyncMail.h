@@ -36,7 +36,14 @@ AdbSyncBookWithFolder(AdbSQLiteStore& store,
                       const AdbSyncProgress& progress = AdbSyncProgress());
 
 /**
-   Synchronize all the SQLite address books with the server.
+   Check if the synchronization of the address books is configured.
+
+   It is configured if MP_ADB_SYNC_FOLDER option is set.
+ */
+bool AdbIsSyncConfigured();
+
+/**
+   Synchronize the given SQLite address books with the server.
 
    The books are synchronized with the subfolders of the folder specified by
    MP_ADB_SYNC_FOLDER option, named after them, which are created if they
@@ -50,8 +57,16 @@ AdbSyncBookWithFolder(AdbSQLiteStore& store,
    them if there were any.
 
    @param parent the parent window for the progress indicator
+   @param names the names of the books to synchronize, which must exist
    @return true if all books were synchronized, false if synchronization is
       not configured or if it failed for any book, after logging the error
+ */
+bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names);
+
+/**
+   Synchronize all the SQLite address books with the server.
+
+   This is the same as calling AdbSyncBooks() with the names of all books.
  */
 bool AdbSyncAllBooks(wxWindow *parent);
 

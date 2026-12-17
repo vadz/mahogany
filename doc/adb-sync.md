@@ -564,9 +564,22 @@ handled as an autocollect book too: after an import, the settings refer to
 the new books, but importing the old ones again, e.g. after reopening them
 in the editor, must still filter their addresses.
 
-With synchronization, this command will also upload the imported books and
-Mahogany will offer to run it once, at startup, if the local store is empty
-and `.adb` files exist.
+If synchronization is configured, the target books are created if necessary
+and synchronized before the import, so that the entries already uploaded
+from another machine are downloaded and the imported entries are merged into
+them using the rules below, i.e. by e-mail address first, instead of being
+added as new entries and merged by name only during the next
+synchronization. Merging only changes an entry, and sets its `modified` time
+to the current time, if it really adds something to it, so only the entries
+which differ from the ones on the server are uploaded when the books are
+synchronized again after the import. If the first synchronization fails,
+nothing is imported, while a failure of the second one only results in a
+warning, as the changes are uploaded during the next synchronization. This
+allows switching another machine to the synchronized books by just choosing
+the folder for them and importing its `.adb` books.
+
+Mahogany will also offer to run this command once, at startup, if the local
+store is empty and `.adb` files exist.
 
 For each entry:
 
