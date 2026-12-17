@@ -6,6 +6,7 @@
 
 add_executable(mtests
   main.cpp
+  AdbMessageTest.cpp
   AdbMigrateTest.cpp
   AdbSQLiteStoreTest.cpp
   AdbVCardTest.cpp
@@ -14,6 +15,7 @@ add_executable(mtests
   VCardTest.cpp
 
   ${CMAKE_SOURCE_DIR}/src/adb/AdbEntryMetadata.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbMessage.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbMigrate.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbSQLiteStore.cpp
   ${CMAKE_SOURCE_DIR}/src/adb/AdbVCard.cpp
