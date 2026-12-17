@@ -294,6 +294,27 @@ public:
     */
    static constexpr ServerUid UNKNOWN_SERVER_UID = 0;
 
+   /**
+      Summary of the messages in a server folder.
+
+      New messages always get UIDs greater than the UIDs of all the messages
+      which were ever in the folder, so if the folder has the same number of
+      messages and the same UID of the last one as before, and the same
+      UIDVALIDITY, it contains exactly the same messages: any new message
+      would have changed the last UID and deleting messages without adding
+      any new ones would have changed their number.
+    */
+   struct FolderSummary
+   {
+      /// Number of messages in the folder.
+      size_t count = 0;
+
+      /// UID of the last message in the folder, 0 if it is empty.
+      ServerUid lastUid = 0;
+
+      bool operator==(const FolderSummary&) const = default;
+   };
+
    /// Synchronization state of a book.
    struct BookSyncState
    {
@@ -305,6 +326,16 @@ public:
 
       /// The highest UID of the messages in the folder already seen.
       ServerUid lastUid = 0;
+
+      /**
+         Summary of the folder after the last synchronization, if known.
+
+         This is only set if the book is known to correspond exactly to the
+         messages in the folder having this summary, so that there is
+         nothing to download from the folder if its summary is still the
+         same.
+       */
+      std::optional<FolderSummary> summary;
 
       bool operator==(const BookSyncState&) const = default;
    };
@@ -411,6 +442,18 @@ public:
       on the server.
     */
    bool ResetBookSyncState(Id book, const String& serverFolder);
+
+   /**
+      Check if the book has local changes to upload to the server.
+
+      These are the dirty entries and the tombstones, except for those
+      whose message UID is not known yet (see UNKNOWN_SERVER_UID), as their
+      messages can't be deleted until it becomes known.
+
+      If an error occurs, it is logged and true is returned, as it's safer
+      to try synchronizing the book in this case.
+    */
+   bool HasChangesToPush(Id book) const;
 
    //@}
 

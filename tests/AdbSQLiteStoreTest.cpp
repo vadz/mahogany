@@ -216,6 +216,22 @@ TEST_CASE("AdbSQLiteStore::SyncState", "[adb][store][sync]")
    REQUIRE( state );
    CHECK( *state == newState );
 
+   // Summary of an empty folder is different from no summary at all.
+   newState.summary = AdbSQLiteStore::FolderSummary();
+   CHECK( store->SetBookSyncState(*book, newState) );
+
+   state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == newState );
+
+   newState.summary->count = 12;
+   newState.summary->lastUid = 15;
+   CHECK( store->SetBookSyncState(*book, newState) );
+
+   state = store->GetBookSyncState(*book);
+   REQUIRE( state );
+   CHECK( *state == newState );
+
    // Check that the state persists.
    store.reset();
    store = db.Open();
@@ -256,6 +272,8 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
 
    CHECK( !store->FindSyncEntry(*book, MakeEntry("Jane").meta.id) );
 
+   CHECK( store->HasChangesToPush(*book) );
+
    SECTION("RevisionFromCreated")
    {
       // The creation time is used if the modification time is unknown.
@@ -284,6 +302,7 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       REQUIRE( sync );
       CHECK( sync->serverUid == AdbSQLiteStore::UNKNOWN_SERVER_UID );
       CHECK( !sync->dirty );
+      CHECK( !store->HasChangesToPush(*book) );
 
       CHECK( store->SetServerUid(*entry, 42) );
       sync = store->FindSyncEntry(*book, data.meta.id);
@@ -297,6 +316,7 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       REQUIRE( sync );
       CHECK( sync->serverUid == 42 );
       CHECK( sync->dirty );
+      CHECK( store->HasChangesToPush(*book) );
 
       CHECK( store->ForgetServerUids(*book) );
       sync = store->FindSyncEntry(*book, data.meta.id);
@@ -339,6 +359,12 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
 
       // The deletion time is recorded.
       CHECK( sync->rev == clock.Now() );
+
+      // But it can't be deleted from the server before its UID is known.
+      CHECK( !store->HasChangesToPush(*book) );
+
+      CHECK( store->SetServerUid(*entry, 42) );
+      CHECK( store->HasChangesToPush(*book) );
 
       const auto all = store->GetSyncEntries(*book);
       REQUIRE( all.size() == 1 );

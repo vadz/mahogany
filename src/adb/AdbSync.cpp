@@ -56,6 +56,7 @@ namespace
 using Id = AdbSQLiteStore::Id;
 using ServerUid = AdbSQLiteStore::ServerUid;
 using SyncEntry = AdbSQLiteStore::SyncEntry;
+using FolderSummary = AdbSQLiteStore::FolderSummary;
 
 // Return the name of the entry, including its group, for the log messages.
 String GetEntryName(const AdbEntryData& data)
@@ -116,6 +117,15 @@ private:
    bool Pull();
    bool Push();
 
+   // Return true if the folder is known not to have changed since the last
+   // synchronization, false if it changed or if we don't know, or nothing
+   // on error.
+   std::optional<bool> IsFolderUnchanged();
+
+   // Forget the summary of the folder before changing the book or the
+   // folder, as it's not known to correspond to the book any more.
+   bool ForgetSummary();
+
    // Pull helpers.
    bool CheckUIDValidity();
    bool DownloadAll(const std::vector<PendingDownload>& downloads);
@@ -124,10 +134,19 @@ private:
    bool StoreEntry(const AdbEntryData& data,
                    ServerUid uid,
                    const std::optional<SyncEntry>& local);
-   // Check for the entries deleted on the server: seenIds is only non-null
-   // if all messages were checked and contains the ids of all entries seen.
-   bool CheckDeleted(const std::unordered_set<String>* seenIds);
+   // Check for the entries deleted on the server, given the UIDs of all
+   // messages in the folder: seenIds is only non-null if all messages were
+   // checked and contains the ids of all entries seen.
+   bool CheckDeleted(const std::vector<ServerUid>& uids,
+                     const std::unordered_set<String>* seenIds);
    bool DeleteMarked();
+
+   // Return the summary of the folder with the given messages after
+   // deleting the ones marked for deletion, if all of them have been
+   // processed, i.e. none of them has UID greater than lastUid.
+   std::optional<FolderSummary>
+   GetSummaryAfterPull(const std::vector<ServerUid>& uids,
+                       ServerUid lastUid) const;
 
    // Remember that the message must be deleted from the server.
    void MarkForDeletion(ServerUid uid) { m_toDelete.push_back(uid); }
@@ -197,15 +216,64 @@ std::optional<AdbSyncResult> BookSynchronizer::Run()
 
    m_state = *state;
 
-   if ( !Pull() || !Push() )
+   // Checking if the folder changed is much cheaper than retrieving the
+   // UIDs of all its messages, as the pull does, so don't pull if it didn't,
+   // and don't do anything at all if there are no local changes neither,
+   // which is the most common case.
+   const auto unchanged = IsFolderUnchanged();
+   if ( !unchanged )
+      return std::nullopt;
+
+   if ( *unchanged )
+   {
+      if ( !m_store.HasChangesToPush(m_book) )
+         return m_result;
+   }
+   else
+   {
+      if ( !Pull() )
+         return std::nullopt;
+   }
+
+   if ( !Push() )
       return std::nullopt;
 
    // Pull again to find the UIDs of the messages we uploaded, as this allows
-   // to detect their deletion on other machines.
-   if ( m_result.uploaded && !Pull() )
+   // to detect their deletion on other machines, and to update the summary
+   // of the folder after changing it.
+   if ( (m_result.uploaded || m_result.deletedOnServer) && !Pull() )
       return std::nullopt;
 
    return m_result;
+}
+
+std::optional<bool> BookSynchronizer::IsFolderUnchanged()
+{
+   if ( !m_state.summary )
+      return false;
+
+   const auto uidValidity = m_folder.GetUIDValidity();
+   if ( !uidValidity )
+      return std::nullopt;
+
+   if ( *uidValidity != m_state.uidValidity )
+      return false;
+
+   const auto summary = m_folder.GetSummary();
+   if ( !summary )
+      return std::nullopt;
+
+   return *summary == *m_state.summary;
+}
+
+bool BookSynchronizer::ForgetSummary()
+{
+   if ( !m_state.summary )
+      return true;
+
+   m_state.summary.reset();
+
+   return m_store.SetBookSyncState(m_book, m_state);
 }
 
 // ----------------------------------------------------------------------------
@@ -242,6 +310,11 @@ bool BookSynchronizer::CheckUIDValidity()
 bool BookSynchronizer::Pull()
 {
    ReportProgress(AdbSyncStep::Check);
+
+   // If anything goes wrong during the pull, the book may not correspond to
+   // the folder any more, so forget its summary until the end of the pull.
+   if ( !ForgetSummary() )
+      return false;
 
    if ( !CheckUIDValidity() )
       return false;
@@ -358,13 +431,22 @@ bool BookSynchronizer::Pull()
 
    ReportProgress(AdbSyncStep::Check);
 
-   if ( !CheckDeleted(m_state.lastUid == 0 ? &seenIds : nullptr) )
+   const auto uids = m_folder.GetAllUids();
+   if ( !uids )
       return false;
+
+   if ( !CheckDeleted(*uids, m_state.lastUid == 0 ? &seenIds : nullptr) )
+      return false;
+
+   // This must be done before DeleteMarked() clears the list of messages to
+   // delete.
+   const auto summary = GetSummaryAfterPull(*uids, lastUid);
 
    if ( !DeleteMarked() )
       return false;
 
    m_state.lastUid = lastUid;
+   m_state.summary = summary;
 
    return m_store.SetBookSyncState(m_book, m_state);
 }
@@ -525,13 +607,10 @@ BookSynchronizer::StoreEntry(const AdbEntryData& data,
 }
 
 bool
-BookSynchronizer::CheckDeleted(const std::unordered_set<String>* seenIds)
+BookSynchronizer::CheckDeleted(const std::vector<ServerUid>& uids,
+                               const std::unordered_set<String>* seenIds)
 {
-   const auto uids = m_folder.GetAllUids();
-   if ( !uids )
-      return false;
-
-   const std::unordered_set<ServerUid> existing(uids->begin(), uids->end());
+   const std::unordered_set<ServerUid> existing(uids.begin(), uids.end());
 
    AdbSQLiteStore::Transaction transaction(m_store);
 
@@ -580,6 +659,31 @@ BookSynchronizer::CheckDeleted(const std::unordered_set<String>* seenIds)
    return transaction.Commit();
 }
 
+std::optional<FolderSummary>
+BookSynchronizer::GetSummaryAfterPull(const std::vector<ServerUid>& uids,
+                                      ServerUid lastUid) const
+{
+   const std::unordered_set<ServerUid> toDelete(m_toDelete.begin(),
+                                                m_toDelete.end());
+
+   FolderSummary summary;
+   for ( const auto uid : uids )
+   {
+      // This message was added after we retrieved the new messages, so it
+      // wasn't processed and the book doesn't reflect the folder contents.
+      if ( uid > lastUid )
+         return std::nullopt;
+
+      if ( toDelete.count(uid) )
+         continue;
+
+      summary.count++;
+      summary.lastUid = std::max(summary.lastUid, uid);
+   }
+
+   return summary;
+}
+
 bool BookSynchronizer::DeleteMarked()
 {
    if ( m_toDelete.empty() )
@@ -599,6 +703,8 @@ bool BookSynchronizer::DeleteMarked()
 
 bool BookSynchronizer::Push()
 {
+   // Notice that the entries selected here must be the same as those
+   // checked for by AdbSQLiteStore::HasChangesToPush().
    std::vector<SyncEntry> toUpload,
                           toDelete;
    for ( auto& entry : m_store.GetSyncEntries(m_book) )
@@ -615,6 +721,11 @@ bool BookSynchronizer::Push()
          toUpload.push_back(entry);
       }
    }
+
+   // Changing the folder makes its summary invalid, it will be updated by
+   // the next pull.
+   if ( (!toUpload.empty() || !toDelete.empty()) && !ForgetSummary() )
+      return false;
 
    const bool uploaded = ForEachBatch(AdbSyncStep::Upload, toUpload,
       [this](const std::vector<SyncEntry>& batch)

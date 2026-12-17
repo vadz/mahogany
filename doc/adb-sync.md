@@ -69,7 +69,11 @@ CREATE TABLE books (
     -- Synchronization state, NULL/0 if the book is not synchronized yet.
     server_folder   TEXT,                   -- Mahogany folder name
     uid_validity    INTEGER NOT NULL DEFAULT 0,
-    last_uid        INTEGER NOT NULL DEFAULT 0  -- highest UID already seen
+    last_uid        INTEGER NOT NULL DEFAULT 0, -- highest UID already seen
+    -- Summary of the folder after the last synchronization, see "Quick
+    -- check" below, NULL count if unknown.
+    summary_count   INTEGER,                -- number of messages
+    summary_last_uid INTEGER NOT NULL DEFAULT 0 -- UID of the last one
 );
 
 CREATE TABLE entries (
@@ -469,11 +473,45 @@ the log window and the info bar, and not as errors.
    same way. This is needed to detect the deletions done on other machines
    after a `UIDVALIDITY` change.
 
-4. Expunge the messages marked as deleted and update `last_uid`.
+4. Expunge the messages marked as deleted and update `last_uid` and the
+   folder summary (see "Quick check" below).
 
 The deletion check in step 3 must be done after step 2, as an entry
 updated on another machine has a new message with a new UID, while the
 message with its old UID was deleted.
+
+### Quick check
+
+Getting the UIDs of all messages in the folder, as done by step 3 of the
+pull, is relatively expensive for big folders, so it is avoided when the
+folder didn't change since the last synchronization. To check for this, the
+number of messages in the folder and the UID of the last one, called the
+folder summary, are stored after each pull. As new messages always get UIDs
+greater than the UIDs of all messages which were ever in the folder, if the
+`UIDVALIDITY` and the summary are the same, the folder contains exactly the
+same messages: a new message would have changed the last UID, and deleting
+messages without adding new ones would have changed their number. Getting
+the summary only requires retrieving the UID of the last message, if it is
+not known yet.
+
+So synchronization starts by comparing the current summary with the stored
+one: if they're the same and there are no local changes to push, i.e. no
+dirty entries nor tombstones with known message UID, nothing else is done.
+If there are local changes, the first pull is skipped, as there is nothing
+to download, but the pull after the push is done in any case, to update the
+summary. This makes synchronization cheap in the common case, allowing to
+do it often.
+
+The stored summary must only be set when the book is known to reflect
+exactly the messages in the folder having it, otherwise changes done on
+other machines could be missed. So it is reset before starting a pull or
+changing the folder in the push, and is set at the end of the pull to the
+summary of the UIDs retrieved in step 3, without the messages deleted in
+step 4, but only if none of these UIDs is greater than the last UID
+retrieved in step 2: otherwise a message was added in between and wasn't
+processed. Messages deleted by other machines while the pull runs can only
+make the stored summary differ from the real one, which results in an
+unnecessary full synchronization, but never in missing changes.
 
 ### Push
 

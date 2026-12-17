@@ -61,6 +61,16 @@ public:
       return uidValidity;
    }
 
+   std::optional<FolderSummary> GetSummary() override
+   {
+      MsgnoType count = 0;
+      UIdType lastUid = 0;
+      if ( !m_mf.GetMessageCountAndLastUID(count, lastUid) )
+         return std::nullopt;
+
+      return FolderSummary{count, lastUid};
+   }
+
    std::optional<std::vector<MessageInfo>>
    GetMessagesAfter(ServerUid lastUid) override
    {

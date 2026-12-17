@@ -272,6 +272,14 @@ public:
       return *this;
    }
 
+   Statement& BindNull(int n)
+   {
+      if ( m_stmt )
+         sqlite3_bind_null(m_stmt, n);
+
+      return *this;
+   }
+
    Statement& BindTime(int n, const std::optional<time_t>& t)
    {
       if ( m_stmt )
@@ -450,7 +458,9 @@ bool AdbSQLiteStore::InitSchema()
       "  description TEXT NOT NULL DEFAULT '',"
       "  server_folder TEXT,"
       "  uid_validity INTEGER NOT NULL DEFAULT 0,"
-      "  last_uid INTEGER NOT NULL DEFAULT 0"
+      "  last_uid INTEGER NOT NULL DEFAULT 0,"
+      "  summary_count INTEGER,"
+      "  summary_last_uid INTEGER NOT NULL DEFAULT 0"
       ");"
       "CREATE TABLE entries ("
       "  id INTEGER PRIMARY KEY,"
@@ -1556,7 +1566,8 @@ std::optional<AdbSQLiteStore::BookSyncState>
 AdbSQLiteStore::GetBookSyncState(Id book) const
 {
    Statement stmt(*this,
-                  "SELECT server_folder, uid_validity, last_uid "
+                  "SELECT server_folder, uid_validity, last_uid, "
+                  "summary_count, summary_last_uid "
                   "FROM books WHERE id = ?");
    stmt.BindInt(1, book);
    if ( !stmt.Next() )
@@ -1571,6 +1582,12 @@ AdbSQLiteStore::GetBookSyncState(Id book) const
    state.serverFolder = stmt.GetText(0);
    state.uidValidity = stmt.GetInt(1);
    state.lastUid = stmt.GetInt(2);
+   if ( !stmt.IsNull(3) )
+   {
+      state.summary = FolderSummary();
+      state.summary->count = static_cast<size_t>(stmt.GetInt(3));
+      state.summary->lastUid = stmt.GetInt(4);
+   }
 
    return state;
 }
@@ -1579,13 +1596,38 @@ bool AdbSQLiteStore::SetBookSyncState(Id book, const BookSyncState& state)
 {
    Statement stmt(*this,
                   "UPDATE books SET server_folder = NULLIF(?, ''), "
-                  "uid_validity = ?, last_uid = ? WHERE id = ?");
+                  "uid_validity = ?, last_uid = ?, "
+                  "summary_count = ?, summary_last_uid = ? WHERE id = ?");
    stmt.BindText(1, state.serverFolder)
        .BindInt(2, state.uidValidity)
-       .BindInt(3, state.lastUid)
-       .BindInt(4, book);
+       .BindInt(3, state.lastUid);
+   if ( state.summary )
+   {
+      stmt.BindInt(4, static_cast<Id>(state.summary->count))
+          .BindInt(5, state.summary->lastUid);
+   }
+   else
+   {
+      stmt.BindNull(4)
+          .BindInt(5, 0);
+   }
+   stmt.BindInt(6, book);
 
    return stmt.Exec();
+}
+
+bool AdbSQLiteStore::HasChangesToPush(Id book) const
+{
+   // Notice that this must be kept in sync with the code in AdbSyncBook()
+   // deciding which entries to push.
+   Statement stmt(*this,
+                  "SELECT 1 FROM entries WHERE book_id = ? AND "
+                  "((deleted = 0 AND dirty = 1) OR "
+                  " (deleted = 1 AND server_uid IS NOT 0)) "
+                  "LIMIT 1");
+   stmt.BindInt(1, book);
+
+   return stmt.Next() || !stmt.IsOk();
 }
 
 namespace

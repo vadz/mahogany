@@ -168,10 +168,30 @@ public:
    // Number of calls to AppendMessages().
    int GetAppendCallsCount() const { return m_appendCalls; }
 
+   // Number of calls to GetAllUids(), which is expensive for real folders.
+   int GetListCallsCount() const { return m_listCalls; }
+
+   // Append the given message during the next call to GetAllUids(), to
+   // simulate another machine uploading it during synchronization.
+   void AppendDuringNextListing(const std::string& message)
+   {
+      m_appendDuringListing = message;
+   }
+
 
    std::optional<ServerUid> GetUIDValidity() override
    {
       return m_uidValidity;
+   }
+
+   std::optional<FolderSummary> GetSummary() override
+   {
+      FolderSummary summary;
+      summary.count = m_messages.size();
+      if ( !m_messages.empty() )
+         summary.lastUid = m_messages.rbegin()->first;
+
+      return summary;
    }
 
    std::optional<std::vector<MessageInfo>>
@@ -190,6 +210,14 @@ public:
 
    std::optional<std::vector<ServerUid>> GetAllUids() override
    {
+      m_listCalls++;
+
+      if ( !m_appendDuringListing.empty() )
+      {
+         Append(m_appendDuringListing);
+         m_appendDuringListing.clear();
+      }
+
       std::vector<ServerUid> uids;
       for ( const auto& [uid, message] : m_messages )
          uids.push_back(uid);
@@ -268,6 +296,8 @@ private:
    std::set<ServerUid> m_deleted;
    bool m_failNextDelete = false;
    int m_appendCalls = 0;
+   int m_listCalls = 0;
+   std::string m_appendDuringListing;
 };
 
 // One of the machines using the same server folder.
@@ -339,6 +369,24 @@ public:
       REQUIRE( m_store->DeleteEntry(*id) );
    }
 
+   // Forget the summary of the folder, forcing a full synchronization.
+   void ForgetSummary()
+   {
+      auto state = m_store->GetBookSyncState(m_book);
+      REQUIRE( state );
+
+      state->summary.reset();
+      REQUIRE( m_store->SetBookSyncState(m_book, *state) );
+   }
+
+   bool HasSummary() const
+   {
+      const auto state = m_store->GetBookSyncState(m_book);
+      REQUIRE( state );
+
+      return state->summary.has_value();
+   }
+
    size_t GetSyncEntriesCount() const
    {
       return m_store->GetSyncEntries(m_book).size();
@@ -396,6 +444,18 @@ public:
    {
       CHECK( a.Sync(folder) == AdbSyncResult() );
       CHECK( b.Sync(folder) == AdbSyncResult() );
+
+      // The above is normally done without checking all messages, so also
+      // check that the full synchronization doesn't find anything to do
+      // neither, i.e. that the summary of the folder could be trusted.
+      a.ForgetSummary();
+      b.ForgetSummary();
+
+      CHECK( a.Sync(folder) == AdbSyncResult() );
+      CHECK( b.Sync(folder) == AdbSyncResult() );
+
+      CHECK( a.HasSummary() );
+      CHECK( b.HasSummary() );
    }
 
    FakeClock clock{START_TIME};
@@ -714,6 +774,62 @@ TEST_CASE_METHOD(SyncFixture, "AdbSync", "[adb][sync]")
    }
 }
 
+TEST_CASE_METHOD(SyncFixture, "AdbSync::Summary", "[adb][sync]")
+{
+   AddInitialEntries();
+
+   // When nothing changes, the messages in the folder are not checked.
+   int listCalls = folder.GetListCallsCount();
+   CHECK( a.Sync(folder) == AdbSyncResult() );
+   CHECK( b.Sync(folder) == AdbSyncResult() );
+   CHECK( folder.GetListCallsCount() == listCalls );
+
+   // When there are only local changes, there is only the pull after
+   // pushing them.
+   clock.Advance();
+   a.SetFullName("john", "John Smith");
+   CHECK( a.Sync(folder) == Result(1, 0) );
+   CHECK( folder.GetListCallsCount() == listCalls + 1 );
+
+   // And the other machine notices the change in the folder.
+   listCalls = folder.GetListCallsCount();
+   CHECK( b.Sync(folder) == Result(0, 1) );
+   CHECK( folder.GetListCallsCount() == listCalls + 1 );
+   CHECK( b.Find("john") == a.Find("john") );
+
+   SECTION("AppendDuringSync")
+   {
+      // A message added by another machine during the synchronization is
+      // not processed by it, so the summary of the folder including it must
+      // not be stored, otherwise it would never be downloaded.
+      folder.AppendDuringNextListing(
+         AdbEntryToMessage(MakeEntry("jim", 3)));
+
+      clock.Advance();
+      b.SetFullName("jane", "Jane Doe");
+      CHECK( b.Sync(folder) == Result(1, 0) );
+      CHECK( !b.HasSummary() );
+
+      CHECK( b.Sync(folder) == Result(0, 1) );
+      CHECK( b.Find("jim") );
+
+      CHECK( a.Sync(folder) == Result(0, 2) );
+      CHECK( a.Find("jim") == b.Find("jim") );
+      CHECK( a.Find("jane") == b.Find("jane") );
+   }
+
+   SECTION("DeleteLast")
+   {
+      // Deleting the last message changes only the number of messages.
+      clock.Advance();
+      a.Delete("john");
+      CHECK( a.Sync(folder) == Result(0, 0, 0, 1) );
+      CHECK( b.Sync(folder) == Result(0, 0, 1, 0) );
+   }
+
+   CheckNothingToDo();
+}
+
 TEST_CASE_METHOD(SyncFixture, "AdbSync::Merge", "[adb][sync]")
 {
    // Create the entry with the same name on both machines.
@@ -828,14 +944,17 @@ TEST_CASE_METHOD(SyncFixture, "AdbSync::Many", "[adb][sync]")
       for ( int n = 0; n < 150; n++ )
          b.Delete(String::Format("entry%d", n));
 
+      // The folder didn't change since the last synchronization, so there
+      // is no pull before the push, but there is one after it, to update
+      // the folder summary.
       steps.clear();
       CHECK( b.Sync(folder, progress) == Result(0, 0, 0, 150) );
       CHECK( steps == std::vector<std::string>{
-                        "check",
-                        "check",
                         "delete 0/150",
                         "delete 100/150",
                         "delete 150/150",
+                        "check",
+                        "check",
                      } );
 
       CHECK( a.Sync(folder) == Result(0, 0, 150, 0) );

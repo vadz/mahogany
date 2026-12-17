@@ -32,6 +32,7 @@ class AdbSyncFolder
 {
 public:
    using ServerUid = AdbSQLiteStore::ServerUid;
+   using FolderSummary = AdbSQLiteStore::FolderSummary;
 
    /// UID and Message-ID of a message.
    struct MessageInfo
@@ -48,6 +49,16 @@ public:
 
    /// Return the UIDVALIDITY value of the folder.
    virtual std::optional<ServerUid> GetUIDValidity() = 0;
+
+   /**
+      Return the number of messages in the folder and the UID of the last
+      one.
+
+      This is used to check if the folder changed since the last
+      synchronization and must be cheap, i.e. it must not retrieve the UIDs
+      of all messages.
+    */
+   virtual std::optional<FolderSummary> GetSummary() = 0;
 
    /**
       Return the UIDs and Message-IDs of the messages with greater UIDs.
@@ -160,9 +171,14 @@ using AdbSyncProgress =
    This implements the synchronization algorithm described in the
    "Synchronization" section of doc/adb-sync.md.
 
-   The synchronization state of the book, i.e. its UIDVALIDITY and the last
-   UID, is updated, but its server folder is not used nor changed by this
-   function, the caller is responsible for opening the correct folder.
+   The synchronization state of the book, i.e. its UIDVALIDITY, the last
+   UID and the summary of the folder, is updated, but its server folder is
+   not used nor changed by this function, the caller is responsible for
+   opening the correct folder.
+
+   If the folder summary is the same as after the last synchronization and
+   the book has no local changes, nothing else is done, which makes calling
+   this function cheap in this case.
 
    A message summarizing the changes, if there were any, and the conflicts
    are logged using wxLogMessage().
