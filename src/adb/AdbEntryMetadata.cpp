@@ -32,9 +32,29 @@ AdbEntryMetadata AdbEntryMetadata::ForNewEntry()
   AdbEntryMetadata meta;
   meta.id = GenerateId();
   meta.created =
-  meta.modified = time(nullptr);
+  meta.modified = Now();
 
   return meta;
+}
+
+namespace
+{
+
+// The time returned by AdbEntryMetadata::Now(), if overridden.
+std::optional<time_t> gs_nowForTesting;
+
+} // anonymous namespace
+
+/* static */
+time_t AdbEntryMetadata::Now()
+{
+  return gs_nowForTesting ? *gs_nowForTesting : time(nullptr);
+}
+
+/* static */
+void AdbEntryMetadata::SetNowForTesting(std::optional<time_t> now)
+{
+  gs_nowForTesting = now;
 }
 
 /* static */

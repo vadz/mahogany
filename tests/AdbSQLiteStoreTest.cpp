@@ -10,6 +10,7 @@
 
 #include "MTests.h"
 
+#include "FakeClock.h"
 #include "TempDatabase.h"
 
 #include <wx/file.h>
@@ -249,11 +250,32 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
    CHECK( sync->id == *entry );
    CHECK( sync->uuid == data.meta.id );
    CHECK( !sync->serverUid );
-   CHECK( sync->modified == data.meta.modified );
+   CHECK( sync->rev == data.meta.modified );
    CHECK( sync->dirty );
    CHECK( !sync->deleted );
 
    CHECK( !store->FindSyncEntry(*book, MakeEntry("Jane").meta.id) );
+
+   SECTION("RevisionFromCreated")
+   {
+      // The creation time is used if the modification time is unknown.
+      AdbEntryData data2 = MakeEntry("Jim");
+      data2.meta.modified.reset();
+      REQUIRE( store->AddEntry(*book, data2) );
+
+      sync = store->FindSyncEntry(*book, data2.meta.id);
+      REQUIRE( sync );
+      CHECK( sync->rev == data2.meta.created );
+
+      data2 = MakeEntry("Joe");
+      data2.meta.created.reset();
+      data2.meta.modified.reset();
+      REQUIRE( store->AddEntry(*book, data2) );
+
+      sync = store->FindSyncEntry(*book, data2.meta.id);
+      REQUIRE( sync );
+      CHECK( !sync->rev );
+   }
 
    SECTION("Upload")
    {
@@ -305,7 +327,7 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       // UID of its message is not known yet.
       CHECK( store->MarkEntryUploaded(*entry) );
 
-      const time_t before = time(nullptr);
+      FakeClock clock(1800000000);
       CHECK( store->DeleteEntry(*entry) );
       CHECK( !store->FindEntryById(*book, data.meta.id) );
 
@@ -316,9 +338,7 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       CHECK( sync->serverUid == AdbSQLiteStore::UNKNOWN_SERVER_UID );
 
       // The deletion time is recorded.
-      REQUIRE( sync->modified );
-      CHECK( *sync->modified >= before );
-      CHECK( *sync->modified <= time(nullptr) );
+      CHECK( sync->rev == clock.Now() );
 
       const auto all = store->GetSyncEntries(*book);
       REQUIRE( all.size() == 1 );
@@ -342,8 +362,8 @@ TEST_CASE("AdbSQLiteStore::SyncEntries", "[adb][store][sync]")
       REQUIRE( sync );
       CHECK( sync->deleted );
       CHECK( sync->serverUid == 7 );
-      REQUIRE( sync->modified );
-      CHECK( *sync->modified != *data2.meta.modified );
+      REQUIRE( sync->rev );
+      CHECK( *sync->rev != *data2.meta.modified );
    }
 
    SECTION("Purge")

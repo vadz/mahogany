@@ -549,7 +549,7 @@ bool SQLiteEntry::Save()
       data.emails.push_back(email);
 
    if ( !m_metaChanged )
-      m_meta.modified = time(nullptr);
+      m_meta.modified = AdbEntryMetadata::Now();
 
    data.meta = m_meta;
    data.path = m_path;

@@ -331,8 +331,13 @@ public:
        */
       std::optional<ServerUid> serverUid;
 
-      /// Time of the last modification or of the deletion of the entry.
-      std::optional<time_t> modified;
+      /**
+         Revision of the entry, as returned by AdbGetEntryRevision().
+
+         This is the time of the last modification or of the deletion of the
+         entry or, if it is unknown, of its creation.
+       */
+      std::optional<time_t> rev;
 
       /// True if the entry was changed since it was last uploaded.
       bool dirty = false;

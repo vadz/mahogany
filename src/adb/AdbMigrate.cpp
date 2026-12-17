@@ -473,7 +473,7 @@ bool AdbAddOrMergeEntry(AdbSQLiteStore& store,
 
    if ( AdbMergeEntryData(*existingData, data) )
    {
-      existingData->meta.modified = time(nullptr);
+      existingData->meta.modified = AdbEntryMetadata::Now();
 
       if ( !store.UpdateEntry(*existing, *existingData) )
          return false;

@@ -125,6 +125,20 @@ struct AdbEntryMetadata
   */
   static String GenerateId();
 
+  /**
+    Return the current time to use for the entry timestamps.
+
+    This is the same as time(nullptr), unless SetNowForTesting() was used.
+  */
+  static time_t Now();
+
+  /**
+    Override the time returned by Now() in the unit tests.
+
+    Pass an empty value to return to using the real time.
+  */
+  static void SetNowForTesting(std::optional<time_t> now);
+
   /// Unique identifier, may be empty if not supported or not known.
   String id;
 

@@ -201,10 +201,16 @@ void SQLiteLower(sqlite3_context* context, int argc, sqlite3_value** argv)
    sqlite3_result_text(context, buf.data(), buf.length(), SQLITE_TRANSIENT);
 }
 
+// Implementation of adb_now() SQL function returning AdbEntryMetadata::Now().
+void SQLiteNow(sqlite3_context* context, int, sqlite3_value**)
+{
+   sqlite3_result_int64(context, AdbEntryMetadata::Now());
+}
+
 } // anonymous namespace
 
 // SQL expression for the current time, as stored in the database.
-#define SQL_NOW "CAST(strftime('%s', 'now') AS INTEGER)"
+#define SQL_NOW "adb_now()"
 
 // ----------------------------------------------------------------------------
 // AdbSQLiteStore::Statement
@@ -387,6 +393,10 @@ std::shared_ptr<AdbSQLiteStore> AdbSQLiteStore::Open(const String& path)
                               SQLITE_DETERMINISTIC |
                               SQLITE_INNOCUOUS,
                               nullptr, SQLiteLower, nullptr, nullptr, nullptr);
+
+   sqlite3_create_function_v2(db.get(), "adb_now", 0,
+                              SQLITE_UTF8 | SQLITE_INNOCUOUS,
+                              nullptr, SQLiteNow, nullptr, nullptr, nullptr);
 
    std::shared_ptr<AdbSQLiteStore>
       store(new AdbSQLiteStore(std::move(db), path));
@@ -1582,7 +1592,8 @@ namespace
 {
 
 // Columns used to fill SyncEntry by ReadSyncEntry().
-#define SYNC_ENTRY_COLUMNS "id, uuid, server_uid, modified, dirty, deleted"
+#define SYNC_ENTRY_COLUMNS \
+   "id, uuid, server_uid, COALESCE(modified, created), dirty, deleted"
 
 } // anonymous namespace
 
@@ -1594,7 +1605,7 @@ AdbSQLiteStore::SyncEntry AdbSQLiteStore::ReadSyncEntry(const Statement& stmt)
    entry.uuid = stmt.GetText(1);
    if ( !stmt.IsNull(2) )
       entry.serverUid = stmt.GetInt(2);
-   entry.modified = stmt.GetTime(3);
+   entry.rev = stmt.GetTime(3);
    entry.dirty = stmt.GetInt(4) != 0;
    entry.deleted = stmt.GetInt(5) != 0;
 
