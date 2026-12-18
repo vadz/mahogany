@@ -92,7 +92,7 @@ static bool AdbImportGroup(AdbImporter   *importer,  // from
          wxLogDebug(_T("Autogenerating nickname for nameless address entry %zu in '%s'"),
                     nEntry, path);
 
-         entryName.Printf(_("Nameless entry %d"), ++nAnonIndex);
+         entryName.Printf(_("Nameless entry %zu"), ++nAnonIndex);
       }
 
       AdbEntry *entry = group->CreateEntry(entryName);
