@@ -406,7 +406,8 @@ below), similarly to checking for new mail. A timer calls
 `AdbSyncOnTimer()` once a minute, which synchronizes:
 
 - All books, a minute after startup and then every `MP_ADB_SYNC_INTERVAL`
-  minutes (5 by default).
+  minutes (5 by default). The first time, the books existing on the server
+  but not locally are also offered to be added (see "Groups and books").
 - Only the books with local changes, i.e. for which
   `AdbSQLiteStore::HasChangesToPush()` returns true, the rest of the time.
   This sends local changes, e.g. the addresses added by autocollect, to the
@@ -601,6 +602,22 @@ Each book is synchronized with its own folder. Books are created on the
 server when they are synchronized for the first time, and folders found on
 the server under the configured parent are offered to be added as local
 books.
+
+The folders on the server are listed using `MailFolderCC::ListSubfolders()`,
+which uses `mail_list()` with `%` wildcard, i.e. only lists the direct
+subfolders, ignoring the ones which can't contain messages. This is done
+when synchronizing all books using "Book|Synchronize" command and during the
+first automatic synchronization of all books in each session, as it requires
+a new connection to the server. If there are any folders without the
+corresponding local books, a dialog listing them, all checked by default,
+is shown and the chosen books are created, added to the list of books used
+by the ADB editor and address expansion, and synchronized immediately. The
+names of the books not chosen are stored in `MP_ADB_SYNC_IGNORED_BOOKS` and
+not offered again, while cancelling the dialog offers all of them again the
+next time.
+
+This allows using the synchronized books on another machine by just choosing
+the folder for them, without having to import anything there.
 
 
 ## Autocollect and folder affinity

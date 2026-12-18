@@ -23,12 +23,14 @@
 
 #  include "MApplication.h"
 #  include "Mdefaults.h"
+#  include "strutil.h"
 
 #  include <wx/app.h>
 #  include <wx/log.h>
 #  include <wx/utils.h>
 #endif //USE_PCH
 
+#include <wx/choicdlg.h>
 #include <wx/evtloop.h>
 #include <wx/progdlg.h>
 #include <wx/stopwatch.h>
@@ -523,6 +525,84 @@ bool DoSyncBooks(wxWindow *parent,
    return ok;
 }
 
+// Offer to add the books which exist on the server but not locally.
+//
+// The books not chosen by the user are remembered and not offered again.
+void AddBooksFromServer(wxWindow *parent, AdbSQLiteStore& store)
+{
+   // Errors are reported when synchronizing the books, don't give them here.
+   MFolder_obj parentFolder(READ_APPCONFIG_TEXT(MP_ADB_SYNC_FOLDER));
+   if ( !parentFolder || parentFolder->GetType() != MF_IMAP )
+      return;
+
+   const wxArrayString
+      ignored = strutil_restore_array(READ_APPCONFIG_TEXT(
+                                         MP_ADB_SYNC_IGNORED_BOOKS));
+
+   wxArrayString newNames;
+   for ( const auto& name : MailFolderCC::ListSubfolders(parentFolder) )
+   {
+      // Book names are case-insensitive, so compare them in this way.
+      if ( store.FindBook(name) ||
+           ignored.Index(name, false /* case-insensitive */) != wxNOT_FOUND )
+         continue;
+
+      newNames.push_back(name);
+   }
+
+   if ( newNames.empty() )
+      return;
+
+   // Propose to add all of them by default.
+   wxArrayInt selections;
+   for ( size_t n = 0; n < newNames.size(); n++ )
+      selections.push_back(n);
+
+   if ( wxGetSelectedChoices
+        (
+            selections,
+            _("The following address books exist on the server but not on "
+              "this computer.\n"
+              "\n"
+              "Please choose the ones to add, the others won't be "
+              "proposed again:"),
+            _("New address books on the server"),
+            newNames,
+            parent
+        ) == -1 )
+   {
+      // Cancelled, propose them again the next time.
+      return;
+   }
+
+   wxArrayString ignoredNew = ignored;
+   for ( size_t n = 0; n < newNames.size(); n++ )
+   {
+      const String& name = newNames[n];
+      if ( selections.Index(n) == wxNOT_FOUND )
+      {
+         ignoredNew.push_back(name);
+         continue;
+      }
+
+      if ( !store.CreateBook(name) )
+      {
+         wxLogError(_("Failed to create the address book \"%s\"."), name);
+         continue;
+      }
+
+      // Show the new book in the editor and use it for address expansion.
+      AddBookToAdbEditor(name, SQLITE_ADB_PROVIDER_NAME);
+   }
+
+   if ( ignoredNew.size() != ignored.size() )
+   {
+      mApplication->GetProfile()->writeEntry(
+                                    MP_ADB_SYNC_IGNORED_BOOKS,
+                                    strutil_flatten_array(ignoredNew));
+   }
+}
+
 // Return the names of the books with local changes to send to the server.
 std::vector<String> GetChangedBookNames(const AdbSQLiteStore& store)
 {
@@ -550,6 +630,11 @@ time_t gs_lastAutomaticSync = 0;
 // True if the last automatic synchronization failed.
 bool gs_lastAutomaticSyncFailed = false;
 
+// True if the books on the server were already checked by the automatic
+// synchronization, which is only done once per session as it's relatively
+// expensive and new books don't appear often.
+bool gs_checkedServerBooks = false;
+
 } // anonymous namespace
 
 bool AdbSyncBooks(wxWindow *parent, const std::vector<String>& names)
@@ -562,6 +647,8 @@ bool AdbSyncAllBooks(wxWindow *parent)
    const auto store = GetSQLiteAdbStore();
    if ( !store )
       return false;
+
+   AddBooksFromServer(parent, *store);
 
    return AdbSyncBooks(parent, store->GetBookNames());
 }
@@ -597,6 +684,13 @@ void AdbSyncOnTimer()
    const bool syncAll = now - gs_lastAutomaticSync >= interval;
    if ( syncAll )
    {
+      if ( !gs_checkedServerBooks )
+      {
+         gs_checkedServerBooks = true;
+
+         AddBooksFromServer(mApplication->TopLevelFrame(), *store);
+      }
+
       names = store->GetBookNames();
    }
    else
