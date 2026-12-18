@@ -48,6 +48,7 @@
 #include "adb/AdbSyncMail.h"  // for AdbSyncOnExit()
 
 #include "adb/AdbFrame.h"     // for ShowAdbFrame
+#include "adb/AdbMigrate.h"   // for AdbMigrateBooks()
 
 #include "Mupgrade.h"
 
@@ -340,6 +341,12 @@ MAppBase::ContinueStartup()
 
    // also start the mail auto collection timer
    StartTimer(MAppBase::Timer_PollIncoming);
+
+   // offer to import the old address books if not done yet: this must be
+   // done before showing the ADB editor, which can't be shown during import
+   // ----------------------------------------------------------------------
+
+   AdbMigrateBooks(TopLevelFrame(), AdbMigrateCaller::Startup);
 
    // show the ADB editor if it had been shown the last time when we ran
    // ------------------------------------------------------------------

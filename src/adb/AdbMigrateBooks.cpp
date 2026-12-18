@@ -57,6 +57,7 @@
 extern const MOption MP_AUTOCOLLECT_ADB;
 extern const MOption MP_AUTOCOLLECT_IGNORE;
 extern const MOption MP_AUTOCOLLECT_IGNORE_GENERATED;
+extern const MOption MP_ADB_IMPORT_OFFERED;
 
 // ----------------------------------------------------------------------------
 // constants
@@ -168,7 +169,7 @@ public:
    explicit AdbBooksMigrator(wxFrame *parent);
 
    // Do the migration, return true if it was done successfully.
-   bool Run(bool fromEditor);
+   bool Run(AdbMigrateCaller caller);
 
 private:
    // Add the book with the given name, as used in the configuration, to
@@ -413,13 +414,26 @@ bool AdbBooksMigrator::SyncBeforeImport(AdbSQLiteStore& store)
    return AdbSyncBooks(m_parent, GetNewNames());
 }
 
-bool AdbBooksMigrator::Run(bool fromEditor)
+bool AdbBooksMigrator::Run(AdbMigrateCaller caller)
 {
-   if ( !fromEditor && IsAdbFrameShown() )
+   const bool atStartup = caller == AdbMigrateCaller::Startup;
+   if ( atStartup )
    {
-      wxLogError(_("Please close the address book editor before importing "
-                   "the address books."));
-      return false;
+      if ( READ_APPCONFIG_BOOL(MP_ADB_IMPORT_OFFERED) )
+         return false;
+
+      // Don't offer importing the books if they had been already imported
+      // or added from the server.
+      if ( const auto store = GetExistingSQLiteAdbStore() )
+      {
+         if ( !store->GetBookNames().empty() )
+            return false;
+      }
+
+      // This is not supposed to happen as the editor is shown after calling
+      // this function at startup, but check for it just in case.
+      if ( IsAdbFrameShown() )
+         return false;
    }
 
    if ( !m_provider )
@@ -473,7 +487,8 @@ bool AdbBooksMigrator::Run(bool fromEditor)
 
    if ( m_books.empty() )
    {
-      MDialog_Message(_("There are no address books to import."), m_parent);
+      if ( !atStartup )
+         MDialog_Message(_("There are no address books to import."), m_parent);
       return false;
    }
 
@@ -483,7 +498,24 @@ bool AdbBooksMigrator::Run(bool fromEditor)
 
    const bool sync = AdbIsSyncConfigured();
 
-   String question = String::Format
+   String question;
+   if ( atStartup )
+   {
+      // Only offer this once, whatever the answer.
+      mApplication->GetProfile()->writeEntry(MP_ADB_IMPORT_OFFERED, 1l);
+
+      question << _("Address books are now stored in a local database, "
+                    "which can also be synchronized with a server, and the "
+                    "address books in the old format need to be imported "
+                    "into it to be used.\n"
+                    "\n"
+                    "You will be asked about this only once, but you can "
+                    "always import them later using \"Book|Import old "
+                    "address books\" command of the address book editor.\n"
+                    "\n");
+   }
+
+   question += String::Format
                      (
                         _("The following address books will be imported "
                           "into the local database:\n"
@@ -590,8 +622,8 @@ bool AdbBooksMigrator::Run(bool fromEditor)
 // public API
 // ----------------------------------------------------------------------------
 
-bool AdbMigrateBooks(wxFrame *parent, bool fromEditor)
+bool AdbMigrateBooks(wxFrame *parent, AdbMigrateCaller caller)
 {
    AdbBooksMigrator migrator(parent);
-   return migrator.Run(fromEditor);
+   return migrator.Run(caller);
 }

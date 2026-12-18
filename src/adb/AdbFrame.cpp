@@ -2334,7 +2334,7 @@ void wxAdbEditFrame::ImportOldAdbs()
     // the import uses the list of books from the config, so update it too
     SaveSettings();
 
-    ok = AdbMigrateBooks(this, true /* from editor */);
+    ok = AdbMigrateBooks(this, AdbMigrateCaller::Editor);
   }
 
   if ( !ok ) {

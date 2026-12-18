@@ -174,6 +174,16 @@ void AdbMigrateBookList(wxArrayString& books,
 /// The name of the native ADB provider used for the .adb books.
 constexpr const char* NATIVE_ADB_PROVIDER_NAME = "FCDataProvider";
 
+/// The context in which AdbMigrateBooks() is called.
+enum class AdbMigrateCaller
+{
+   /// "Import old address books" command of the ADB editor.
+   Editor,
+
+   /// Program startup, to offer importing the books once.
+   Startup
+};
+
 /**
    Import all the .adb books into the SQLite store.
 
@@ -183,17 +193,25 @@ constexpr const char* NATIVE_ADB_PROVIDER_NAME = "FCDataProvider";
    and, if this succeeds, updates the configuration to use the new books.
 
    The ADB editor saves its list of books when it is closed, which would
-   overwrite the changes done by this function, so it refuses to run while
-   the editor is shown, unless it is called by the editor itself, which must
-   then save its list of books before calling it and reload it afterwards.
+   overwrite the changes done by this function, so it can only be called by
+   the editor itself while it is shown, and the editor must then save its
+   list of books before calling it and reload it afterwards.
+
+   When called at startup, this function does nothing if it had already
+   offered importing the books before, which is remembered in the
+   MP_ADB_IMPORT_OFFERED option, if the SQLite store already contains any
+   books or if there are no books to import, and asks the user whether to
+   import them otherwise, mentioning that it can be done later too. Either
+   way, it doesn't give any messages if there is nothing to import.
 
    This function is not used by the unit tests, unlike the other ones in this
    file, and is defined in a separate source file.
 
    @param parent the parent frame for the dialogs
-   @param fromEditor true if called by the ADB editor
-   @return true if the books were imported, false on error or if cancelled
+   @param caller the context in which this function is called
+   @return true if the books were imported, false on error, if cancelled or
+      if there was nothing to do
  */
-bool AdbMigrateBooks(wxFrame *parent, bool fromEditor = false);
+bool AdbMigrateBooks(wxFrame *parent, AdbMigrateCaller caller);
 
 #endif // M_ADB_ADBMIGRATE_H_

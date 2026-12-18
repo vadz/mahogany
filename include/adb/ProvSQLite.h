@@ -24,4 +24,12 @@ constexpr const char* SQLITE_ADB_PROVIDER_NAME = "SQLiteDataProvider";
  */
 std::shared_ptr<AdbSQLiteStore> GetSQLiteAdbStore();
 
+/**
+   Return the store containing all the SQLite address books if it exists.
+
+   This is the same as GetSQLiteAdbStore() but returns nullptr without
+   creating the database if it doesn't exist yet.
+ */
+std::shared_ptr<AdbSQLiteStore> GetExistingSQLiteAdbStore();
+
 #endif // M_ADB_PROVSQLITE_H_

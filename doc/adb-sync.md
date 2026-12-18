@@ -671,7 +671,14 @@ allows switching another machine to the synchronized books by just choosing
 the folder for them and importing its `.adb` books.
 
 Mahogany will also offer to run this command once, at startup, if the local
-store is empty and `.adb` files exist.
+store is empty and `.adb` files exist. This is done by calling
+`AdbMigrateBooks()` with `AdbMigrateCaller::Startup` before showing the ADB
+editor, if it was shown when the program exited, as the import can't be
+done while it is shown. The question explains why the books need to be
+imported and that this can be done later using the editor command too, and
+`MP_ADB_IMPORT_OFFERED` is set when it is asked, whatever the answer, so that
+it is never asked again. Nothing is shown if there is nothing to import, so
+that new users don't see anything.
 
 For each entry:
 

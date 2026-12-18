@@ -884,3 +884,8 @@ std::shared_ptr<AdbSQLiteStore> GetSQLiteAdbStore()
 {
    return GetDefaultStore(true);
 }
+
+std::shared_ptr<AdbSQLiteStore> GetExistingSQLiteAdbStore()
+{
+   return GetDefaultStore(false);
+}

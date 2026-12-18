@@ -388,6 +388,7 @@ extern const MOption MP_ADB_SUBSTRINGEXPANSION;
 extern const MOption MP_ADB_SYNC_FOLDER;
 extern const MOption MP_ADB_SYNC_INTERVAL;
 extern const MOption MP_ADB_SYNC_IGNORED_BOOKS;
+extern const MOption MP_ADB_IMPORT_OFFERED;
 extern const MOption MP_FVIEW_FROM_REPLACE;
 extern const MOption MP_FROM_REPLACE_ADDRESSES;
 extern const MOption MP_MAX_MESSAGE_SIZE;
@@ -1183,6 +1184,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define   MP_ADB_SYNC_INTERVAL_NAME   "AdbSyncInterval"
 /// Books found on the server which the user didn't want to add locally
 #define   MP_ADB_SYNC_IGNORED_BOOKS_NAME   "AdbSyncIgnoredBooks"
+/// Was importing the old address books already offered at startup?
+#define   MP_ADB_IMPORT_OFFERED_NAME   "AdbImportOffered"
 
 /** @name maximal amounts of data to retrieve from remote servers */
 //@{
@@ -2206,6 +2209,8 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define   MP_ADB_SYNC_INTERVAL_DEFVAL   5L
 /// Books found on the server which the user didn't want to add locally
 #define   MP_ADB_SYNC_IGNORED_BOOKS_DEFVAL   ""
+/// Was importing the old address books already offered at startup?
+#define   MP_ADB_IMPORT_OFFERED_DEFVAL   0L
 
 /// replace "From" address with "To" in messages from oneself?
 #define MP_FVIEW_FROM_REPLACE_DEFVAL 0L
