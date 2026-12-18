@@ -5996,6 +5996,82 @@ MailFolderCC::Rename(const MFolder *mfolder, const String& name)
 }
 
 // ----------------------------------------------------------------------------
+// list subfolders
+// ----------------------------------------------------------------------------
+
+// the names of the folders collected by CollectFolderNamesMMList(), only
+// non-NULL during ListSubfolders() execution
+static std::vector<String> *gs_listedFolderNames = nullptr;
+
+static void CollectFolderNamesMMList(MAILSTREAM * /* stream */,
+                                     char /* delim */,
+                                     String name,
+                                     long attrib)
+{
+   CHECK_RET( gs_listedFolderNames, _T("unexpected mm_list() call") );
+
+   // folders which can't contain messages are not interesting
+   if ( attrib & LATT_NOSELECT )
+      return;
+
+   gs_listedFolderNames->push_back(name);
+}
+
+/* static */
+std::vector<String>
+MailFolderCC::ListSubfolders(const MFolder *mfolder)
+{
+   std::vector<String> names;
+
+   CHECK( mfolder->GetType() == MF_IMAP, names,
+          _T("can only list subfolders of IMAP folders") );
+
+   // don't add the delimiter if the folder is the root folder of the server
+   //
+   // note that this must be done before setting the login data below because
+   // getting the delimiter may open a new connection to the server which
+   // would use them, leaving nothing for mail_list() call
+   String path = GetLogicalMailboxName(mfolder->GetPath());
+   if ( !path.empty() )
+      path += MailFolder::GetFolderDelimiter(mfolder);
+
+   String login;
+   if ( !SetLoginDataIfNeeded(mfolder, &login) )
+      return names;
+
+   // the spec of the server, e.g. "{imap.example.com/ssl}"
+   const String
+      server = MailFolder::GetImapSpec(mfolder, login).BeforeFirst('}') + '}';
+
+   std::vector<String> listed;
+   {
+      MMListRedirector redirect(CollectFolderNamesMMList);
+      gs_listedFolderNames = &listed;
+
+      // use a new connection, c-client will open it for us
+      mail_list(nullptr, nullptr, (server + path + '%').char_str());
+
+      gs_listedFolderNames = nullptr;
+   }
+
+   for ( const auto& name : listed )
+   {
+      String rest;
+      if ( !name.AfterFirst('}').StartsWith(path, &rest) || rest.empty() )
+      {
+         wxLogDebug("Unexpected folder \"%s\" returned when listing "
+                    "subfolders of \"%s\".",
+                    name, mfolder->GetFullName());
+         continue;
+      }
+
+      names.push_back(rest);
+   }
+
+   return names;
+}
+
+// ----------------------------------------------------------------------------
 // clear folder
 // ----------------------------------------------------------------------------
 

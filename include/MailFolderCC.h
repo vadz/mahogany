@@ -66,6 +66,22 @@ public:
 
    static long ClearFolder(const MFolder *folder);
 
+   /**
+      Get the names of the direct subfolders of the given IMAP folder.
+
+      Unlike ListFolders(), this function is synchronous and doesn't require
+      the folder to be opened, which is useful if it can't be, e.g. because
+      it can't contain any messages. It uses a new connection to the server,
+      so shouldn't be called often.
+
+      Only the subfolders which can contain messages are returned.
+
+      @param mfolder the IMAP folder to list the subfolders of
+      @return the names of the subfolders relative to this folder, empty if
+         there are none or on error, which is logged by c-client
+    */
+   static std::vector<String> ListSubfolders(const MFolder *mfolder);
+
    static bool CheckStatus(const MFolder *folder);
 
    /// return the directory of the newsspool:
