@@ -420,10 +420,13 @@ synchronization, including this one.
 
 Automatic synchronization is skipped:
 
-- While the ADB editor is shown, as it keeps the entries in memory and would
-  overwrite the changes done by synchronization when saving them. Its
-  "Synchronize" command saves all changes and reloads the entries after
-  synchronizing.
+- While the entry being edited in the ADB editor has unsaved changes, as
+  saving it would overwrite the changes done to it by synchronization. The
+  editor doesn't keep the other entries in memory, but it does keep the
+  tree of the books, so if synchronization changes any entries, or fails
+  after possibly changing some of them, it reloads the books in the editor,
+  restoring the selection and the expanded branches, as its "Synchronize"
+  command does.
 - While a modal dialog is shown, which could be using the address books,
   e.g. when importing them.
 - While background processing is not allowed, e.g. while another

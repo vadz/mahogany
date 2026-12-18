@@ -436,9 +436,13 @@ private:
 };
 
 // Synchronize the given books, see AdbSyncBooks().
+//
+// If totalOut is non-null, it is filled with the total changes in all the
+// books synchronized successfully, even if synchronizing some of them failed.
 bool DoSyncBooks(wxWindow *parent,
                  const std::vector<String>& names,
-                 SyncMode mode)
+                 SyncMode mode,
+                 AdbSyncResult *totalOut = nullptr)
 {
    std::optional<AutomaticSyncLog> automaticLog;
    if ( mode == SyncMode::Automatic )
@@ -521,6 +525,9 @@ bool DoSyncBooks(wxWindow *parent,
                    total.deletedLocally,
                    total.deletedOnServer);
    }
+
+   if ( totalOut )
+      *totalOut = total;
 
    return ok;
 }
@@ -658,9 +665,11 @@ void AdbSyncOnTimer()
    if ( !IsAutomaticSyncEnabled() )
       return;
 
-   // The editor keeps the entries in memory and would overwrite the changes
-   // done by synchronization when saving them.
-   if ( IsAdbFrameShown() )
+   // The entry being edited in the editor is kept in memory and saving it
+   // would overwrite the changes done to it by synchronization, so wait
+   // until the user finishes editing it. The other entries are not kept in
+   // memory, so it's enough to reload them after synchronization.
+   if ( HasAdbFrameUnsavedChanges() )
       return;
 
    // Don't do anything while a modal dialog, e.g. the one used for importing
@@ -703,10 +712,17 @@ void AdbSyncOnTimer()
       names = GetChangedBookNames(*store);
    }
 
+   AdbSyncResult total;
    const bool ok = names.empty() ||
                    DoSyncBooks(mApplication->TopLevelFrame(),
                                names,
-                               SyncMode::Automatic);
+                               SyncMode::Automatic,
+                               &total);
+
+   // Synchronization may have changed some entries even if it failed, so
+   // reload them in this case too.
+   if ( !ok || total.downloaded || total.deletedLocally )
+      ReloadAdbFrameBooks();
 
    if ( syncAll || !ok )
    {

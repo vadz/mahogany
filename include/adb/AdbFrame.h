@@ -21,6 +21,14 @@ extern void ShowAdbFrame(wxFrame *parent);
 /// return true if the ADB frame is currently shown
 extern bool IsAdbFrameShown();
 
+/// return true if the ADB frame is shown and the entry being edited in it has
+/// unsaved changes
+extern bool HasAdbFrameUnsavedChanges();
+
+/// reload the books in the ADB frame, if it's shown, after they were changed
+/// outside of it, e.g. by synchronization
+extern void ReloadAdbFrameBooks();
+
 // add the given address book to the list of address books opened in the ADB
 // editor
 extern void AddBookToAdbEditor(const String& adbname, const String& provname);

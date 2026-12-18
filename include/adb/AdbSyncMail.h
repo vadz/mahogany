@@ -80,9 +80,11 @@ bool AdbSyncAllBooks(wxWindow *parent);
    called for the first time, and only the books with local changes
    otherwise.
 
-   It also does nothing while the address book editor or a modal dialog is
-   shown, and doesn't retry until the interval expires if synchronization
-   failed.
+   It also does nothing while a modal dialog is shown or while the entry
+   being edited in the address book editor has unsaved changes, and doesn't
+   retry until the interval expires if synchronization failed. If the editor
+   is shown and synchronization changed any entries, the books are reloaded
+   in it.
 
    Unlike AdbSyncBooks(), the progress dialog is only shown if
    synchronization takes long, and the normal messages are only shown in the

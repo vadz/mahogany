@@ -689,8 +689,14 @@ public:
   // operations
   void Load();
 
+  // reload all books after they were changed outside of the editor
+  void ReloadBooks();
+
   // queries
   static bool IsEditorShown() { return ms_nAdbFrames > 0; }
+
+  // true if the entry being edited has unsaved changes
+  bool HasUnsavedChanges() const;
 
   // callbacks
   bool OnMEvent(MEventData& event) override;
@@ -807,6 +813,14 @@ private:
   // select the root, to allow recreating the tree after this, and save all
   // the changes to the books, returns false if saving failed
   bool SaveAllAndSelectRoot();
+
+  // prepare for reloading the books: remember the state of the tree and save
+  // all changes, returns false if saving failed
+  bool PrepareReload();
+
+  // reload the books and restore the state of the tree remembered by
+  // PrepareReload()
+  void DoReload();
 
   // set tree item's icon according to it's state
   void SetTreeItemIcon(const wxTreeItemId& id, wxAdbTree::ImageListImage icon);
@@ -1216,6 +1230,34 @@ void ShowAdbFrame(wxFrame *parent)
 bool IsAdbFrameShown()
 {
   return wxAdbEditFrame::IsEditorShown();
+}
+
+// return the ADB editor frame if it's shown or NULL
+static wxAdbEditFrame *GetAdbFrame()
+{
+  for ( wxWindowList::compatibility_iterator
+          node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext() ) {
+    wxAdbEditFrame * const
+      frame = dynamic_cast<wxAdbEditFrame *>(node->GetData());
+    if ( frame && !frame->IsBeingDeleted() )
+      return frame;
+  }
+
+  return nullptr;
+}
+
+bool HasAdbFrameUnsavedChanges()
+{
+  const wxAdbEditFrame * const frame = GetAdbFrame();
+
+  return frame && frame->HasUnsavedChanges();
+}
+
+void ReloadAdbFrameBooks()
+{
+  wxAdbEditFrame * const frame = GetAdbFrame();
+  if ( frame )
+    frame->ReloadBooks();
 }
 
 void AddBookToAdbEditor(const String& adbname, const String& provname)
@@ -2361,30 +2403,52 @@ void wxAdbEditFrame::ImportOldAdbs()
   m_treeAdb->Expand(m_root->GetId());
 }
 
-void wxAdbEditFrame::SyncBooks()
+bool wxAdbEditFrame::PrepareReload()
 {
   // remember the state of the tree to restore it after reloading it
   m_strSelection = m_current->GetFullName();
   m_astrBranches.Empty();
   SaveExpandedBranches(m_root);
 
-  // synchronization uses the data in the database, so save all changes first
   if ( !SaveAllAndSelectRoot() ) {
     MoveSelection(m_strSelection);
-    return;
+    return false;
   }
+
+  return true;
+}
+
+void wxAdbEditFrame::DoReload()
+{
+  m_root->Refresh(*m_treeAdb);
+
+  // don't complain about the entries which don't exist any more
+  wxLogNull noLog;
+  RestoreSettings2();
+}
+
+bool wxAdbEditFrame::HasUnsavedChanges() const
+{
+  return m_notebook->IsDirty();
+}
+
+void wxAdbEditFrame::ReloadBooks()
+{
+  if ( PrepareReload() )
+    DoReload();
+}
+
+void wxAdbEditFrame::SyncBooks()
+{
+  // synchronization uses the data in the database, so save all changes first
+  if ( !PrepareReload() )
+    return;
 
   const bool ok = AdbSyncAllBooks(this);
 
   // reload the books even if synchronization failed, as some of them could
   // have been changed by it
-  m_root->Refresh(*m_treeAdb);
-
-  {
-    // don't complain about the entries which were deleted by synchronization
-    wxLogNull noLog;
-    RestoreSettings2();
-  }
+  DoReload();
 
   if ( ok )
     wxLogStatus(this, _("Address books synchronized."));
