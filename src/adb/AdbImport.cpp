@@ -269,14 +269,8 @@ bool AdbImport(const String& filename,
       goto exit;
    }
 
-   // FIXME a hack which ensure that the header is written before the entries
-   //       (needed for automatic recognition of ADB format later)
-   {
-      wxString adbDesc = desc;
-      if ( !adbDesc )
-         adbDesc = adbBook->GetDescription();
-      adbBook->SetDescription(adbDesc);
-   }
+   if ( !desc.empty() )
+      adbBook->SetDescription(desc);
 
    // load the data
    ok = DoAdbImport(filename, adbBook, importer, &errMsg);

@@ -34,10 +34,11 @@ class AdbEntryGroup;
 //
 // if the function succeeds, it transfers the data to the native ADB called
 // adbname (which may have existed or not before the call to this function: if
-// it did exist, it won't be deleted even if import fails).
+// it did exist, it won't be deleted even if import fails) and sets its
+// description to desc, if it's not empty.
 extern bool AdbImport(const String& filename,
                       const String& adbname,
-                      const String& username,
+                      const String& desc,
                       AdbImporter *importer = nullptr);
 
 // just as AdbImport() but imports the data into an existing group of an

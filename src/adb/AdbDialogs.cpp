@@ -618,9 +618,6 @@ bool AdbShowImportDialog(wxWindow *parent, String *nameOfNativeAdb)
       adbname = ext;
    }
 
-   // the standard suffix for our address books
-   adbname += _T(".adb");
-
    if ( !MInputBox(&adbname,
                    _("Address book import"),
                    _("Native address book to create: "),

@@ -80,8 +80,11 @@ const char* const CONFIG_PROVIDERS = "Providers";
 namespace
 {
 
+// The default value of MP_AUTOCOLLECT_ADB before SQLite books were added.
+const char* const OLD_DEFAULT_AUTOCOLLECT_BOOK = "autocollect.adb";
+
 // Return the full path of the .adb book with the given name, as used by the
-// native provider.
+// old provider.
 String GetFullAdbPath(const String& name)
 {
    if ( wxIsAbsolutePath(name) )
@@ -230,7 +233,7 @@ private:
 AdbBooksMigrator::AdbBooksMigrator(wxFrame *parent)
                 : m_parent(parent),
                   m_provider(AdbDataProvider::GetProviderByName(
-                                 NATIVE_ADB_PROVIDER_NAME))
+                                 OLD_ADB_PROVIDER_NAME))
 {
 }
 
@@ -251,8 +254,8 @@ void AdbBooksMigrator::AddBook(const String& name, bool isAutocollect)
       }
    }
 
-   // Don't try to open the books which don't exist, the native provider
-   // would create them.
+   // Don't try to open the books which don't exist, the old provider would
+   // create them.
    if ( !wxFileExists(path) )
       return;
 
@@ -356,7 +359,7 @@ void AdbBooksMigrator::UpdateConfig()
    const String autocollectNewName = GetNewName(autocollectName);
 
    // If there are no books in the list, the ADB editor shows the autocollect
-   // book, but assumes it uses the native provider, so add it explicitly.
+   // book, so add it explicitly.
    if ( books.empty() && !autocollectNewName.empty() )
    {
       books.push_back(autocollectNewName);
@@ -438,7 +441,7 @@ bool AdbBooksMigrator::Run(AdbMigrateCaller caller)
 
    if ( !m_provider )
    {
-      wxLogError(_("Native address book provider not found."));
+      wxLogError(_("Provider for the old address books not found."));
       return false;
    }
 
@@ -455,12 +458,21 @@ bool AdbBooksMigrator::Run(AdbMigrateCaller caller)
       const String provider = n < m_configProviders.size()
                                  ? m_configProviders[n]
                                  : String();
-      if ( provider.empty() || provider == NATIVE_ADB_PROVIDER_NAME )
+      if ( provider.empty() || provider == OLD_ADB_PROVIDER_NAME )
          AddBook(m_configBooks[n], false /* not autocollect */);
    }
 
    wxArrayString autocollectBooks;
    autocollectBooks.Add(READ_APPCONFIG_TEXT(MP_AUTOCOLLECT_ADB));
+
+   // The default autocollect book used to be an old book, so import it too
+   // if the default is used, as otherwise it wouldn't be imported because
+   // the default is now an SQLite book.
+   if ( !mApplication->GetProfile()->HasEntry(
+            GetOptionName(MP_AUTOCOLLECT_ADB)) )
+   {
+      autocollectBooks.Add(OLD_DEFAULT_AUTOCOLLECT_BOOK);
+   }
 
    AutocollectBooksCollector collector(autocollectBooks);
    collector.Traverse();

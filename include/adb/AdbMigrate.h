@@ -157,7 +157,7 @@ bool AdbMigrateBook(AdbSQLiteStore& store,
    Update the list of books after migrating them.
 
    The arrays contain the names of the books and their providers, as stored
-   in the configuration: the books using the native provider (or with empty
+   in the configuration: the books using the old provider (or with empty
    provider, which means that it is autodetected) which were migrated are
    replaced with the new SQLite books, the other ones are kept.
 
@@ -171,8 +171,8 @@ void AdbMigrateBookList(wxArrayString& books,
                         const std::function<String (const String&)>&
                            getNewName);
 
-/// The name of the native ADB provider used for the .adb books.
-constexpr const char* NATIVE_ADB_PROVIDER_NAME = "FCDataProvider";
+/// The name of the ADB provider used for the old .adb books.
+constexpr const char* OLD_ADB_PROVIDER_NAME = "FCDataProvider";
 
 /// The context in which AdbMigrateBooks() is called.
 enum class AdbMigrateCaller

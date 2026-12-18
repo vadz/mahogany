@@ -522,7 +522,6 @@ bool MXFMailImporter::ImportADB()
          adbname = adbname.c_str() + 1;
          adbusername = adbname;
       }
-      adbname += _T(".adb");
 
       wxString path = dirname + xfmailADBs[n];
       if ( AdbImport(path, adbname, adbusername, importer) )

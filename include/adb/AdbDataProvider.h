@@ -86,8 +86,8 @@ public:
   // must DecRef() it when you don't need it any more
   static AdbDataProvider *GetProviderByName(const String& name);
 
-  // returns the native provider: the one which reads ADBs in our native
-  // format. This function always succeeds, i.e. never returns NULL.
+  // returns the native provider: the one which stores ADBs in the local
+  // SQLite database. This function always succeeds, i.e. never returns NULL.
   static AdbDataProvider *GetNativeProvider();
 
   // create the book by "name" (in fact, it can be anything at all: a file name

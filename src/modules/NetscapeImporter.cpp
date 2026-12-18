@@ -687,7 +687,7 @@ bool MNetscapeImporter::ImportADB()
    wxString filename = importer->GetDefaultFilename();
    wxLogMessage(_("Starting importing %s address book '%s'..."),
                 "Netscape", filename);
-   bool ok = AdbImport(filename, "Netscape.adb", "Netscape Address Book", importer);
+   bool ok = AdbImport(filename, "Netscape", "Netscape Address Book", importer);
 
    importer->DecRef();
 

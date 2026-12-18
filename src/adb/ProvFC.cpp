@@ -374,7 +374,7 @@ public:
   DECLARE_ADB_PROVIDER(FCDataProvider);
 };
 
-IMPLEMENT_ADB_PROVIDER(FCDataProvider, true, "Native format", Name_File);
+IMPLEMENT_ADB_PROVIDER(FCDataProvider, true, "Old format (.adb files)", Name_File);
 
 // ============================================================================
 // implementation

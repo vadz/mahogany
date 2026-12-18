@@ -2165,7 +2165,7 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 /// Autocollect email addresses?
 #define   MP_AUTOCOLLECT_INCOMING_DEFVAL     (long)M_ACTION_ALWAYS
 /// Name of the address books for autocollected addresses
-#define   MP_AUTOCOLLECT_ADB_DEFVAL    "autocollect.adb"
+#define   MP_AUTOCOLLECT_ADB_DEFVAL    "autocollect"
 /// Autocollect email addresses from sender only ?
 #define   MP_AUTOCOLLECT_SENDER_DEFVAL     1L
 /// Autocollect addresses in mail sent by user?

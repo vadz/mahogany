@@ -1494,26 +1494,15 @@ void wxAdbEditFrame::RestoreSettings1()
 
   // if there are no address books at all, load at least the autocollect book
   if ( !m_astrAdb.Count() ) {
-    String bookAutoCollect = READ_APPCONFIG_TEXT(MP_AUTOCOLLECT_ADB);
-    if ( !wxIsAbsolutePath(bookAutoCollect) ) {
-      bookAutoCollect.Prepend(mApplication->GetLocalDir() + _T('/'));
-    }
-    m_astrAdb.Add(bookAutoCollect);
+    m_astrAdb.Add(READ_APPCONFIG_TEXT(MP_AUTOCOLLECT_ADB));
 
     // it should be empty anyhow, but just in case
     m_astrProviders.Empty();
-    AdbDataProvider *provDef = AdbDataProvider::GetNativeProvider();
-    String nameDef;
-    if ( provDef ) {
-      nameDef = provDef->GetProviderName();
 
-      provDef->DecRef();
-    }
-    else {
-      wxFAIL_MSG( _T("no default ADB provider?") );
-    }
-
-    m_astrProviders.Add(nameDef);
+    // use empty provider to autodetect the format of the book, as it's done
+    // when autocollecting the addresses: it can be either an old book or an
+    // SQLite one, which is created if it doesn't exist yet
+    m_astrProviders.Add(wxString());
   }
 
   // now, m_astrAdb contains all previously opened ADBs: then copy the ones

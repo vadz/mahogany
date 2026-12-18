@@ -55,6 +55,13 @@ used by other libraries in the same process (e.g. WebKit).
 All address books are stored in a single database file, `addressbook.db`, in
 the user's Mahogany directory.
 
+The SQLite provider is the native one, i.e. it is returned by
+`AdbDataProvider::GetNativeProvider()` and so is used for the books created
+by importing address books in other formats and for the books created by
+name without specifying the provider, notably the default autocollect book,
+`autocollect`. The `.adb` files are still handled by the provider which used
+to be the native one, called the old provider (`OLD_ADB_PROVIDER_NAME`) now.
+
 ### Schema
 
 ```sql

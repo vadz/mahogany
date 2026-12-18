@@ -504,7 +504,7 @@ bool AdbMigrateBook(AdbSQLiteStore& store,
    }
 
    // Only copy the title and the description if they are explicitly set
-   // and are not the defaults provided by the native provider, and if they
+   // and are not the defaults provided by the old provider, and if they
    // are not set in the SQLite book yet, to merge them like the entries.
    const String title = book.GetName();
    if ( title != book.GetFileName() && store.GetBookTitle(*bookId).empty() )
@@ -540,7 +540,7 @@ void AdbMigrateBookList(wxArrayString& books,
       String name = books[n];
       String provider = n < providers.size() ? providers[n] : String();
 
-      if ( provider.empty() || provider == NATIVE_ADB_PROVIDER_NAME )
+      if ( provider.empty() || provider == OLD_ADB_PROVIDER_NAME )
       {
          const String newName = getNewName(name);
          if ( !newName.empty() )
