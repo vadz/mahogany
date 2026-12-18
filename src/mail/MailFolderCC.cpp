@@ -4205,11 +4205,20 @@ void MailFolderCC::HandleMsgFlags(MsgnoType msgno)
    if ( IsLocked() || m_expungeData )
       return;
 
+   // nothing to update if the headers were never retrieved, e.g. because the
+   // folder is not shown in any view, so don't create them unnecessarily
+   if ( !m_headers )
+      return;
+
    HeaderInfoList_obj headers(GetHeaders());
    CHECK_RET( headers, _T("HandleMsgFlags: couldn't get headers") );
 
-   HeaderInfo *hi = headers->GetItemByMsgno(msgno);
-   CHECK_RET( hi, _T("HandleMsgFlags: no header info for the given msgno?") );
+   // and the same if this message header wasn't retrieved yet: it will have
+   // the new flags when it is, and we can't retrieve it from inside c-client
+   // callback anyhow
+   HeaderInfo *hi = headers->GetCachedItemByMsgno(msgno);
+   if ( !hi )
+      return;
 
    if ( !m_statusChangeData )
    {

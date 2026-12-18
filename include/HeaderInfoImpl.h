@@ -50,6 +50,7 @@ public:
    MsgnoType Count(void) const override;
 
    HeaderInfo *GetItemByIndex(MsgnoType n) const override;
+   HeaderInfo *GetCachedItemByIndex(MsgnoType n) const override;
    MsgnoType GetIdxFromUId(UIdType uid) const override;
 
    MsgnoType GetIdxFromPos(MsgnoType pos) const override;

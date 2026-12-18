@@ -598,6 +598,14 @@ HeaderInfo *HeaderInfoListImpl::GetItemByIndex(MsgnoType n) const
    return m_headers[n];
 }
 
+HeaderInfo *HeaderInfoListImpl::GetCachedItemByIndex(MsgnoType n) const
+{
+   CHECK( n < m_count, nullptr,
+          _T("invalid index in HeaderInfoList::GetCachedItemByIndex") );
+
+   return IsHeaderValid(n) ? m_headers[n] : nullptr;
+}
+
 // ----------------------------------------------------------------------------
 // HeaderInfoListImpl UID to index
 // ----------------------------------------------------------------------------
