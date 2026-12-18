@@ -2797,7 +2797,7 @@ void wxAdbEditFrame::OnUpdateExportVCard(wxUpdateUIEvent& event)
 
 void wxAdbEditFrame::OnUpdateImportVCard(wxUpdateUIEvent& event)
 {
-  event.Enable( m_current->IsGroup() );
+  event.Enable( m_current->IsGroup() && !m_current->IsRoot() );
 }
 
 void wxAdbEditFrame::OnActivate(wxActivateEvent& event)
