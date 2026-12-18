@@ -67,6 +67,9 @@ private:
    // the problems found when parsing the file
    wxArrayString m_errors;
 
+   // the number of cards without any e-mail addresses, which are not imported
+   size_t m_countWithoutEMail = 0;
+
    DECLARE_ADB_IMPORTER();
 };
 
@@ -94,6 +97,7 @@ bool AdbVCardImporter::CanImport(const String& filename)
       m_filename = filename;
       m_entries.clear();
       m_errors.clear();
+      m_countWithoutEMail = 0;
 
       // Don't give errors about the files which can't be read, we only need
       // to check if we can import them.
@@ -114,6 +118,16 @@ bool AdbVCardImporter::CanImport(const String& filename)
       for ( const auto& card : vCard::Parse(text, &m_errors) )
       {
          auto data = AdbEntryFromVCard(card);
+
+         // Address books are used for e-mail addresses, so don't import the
+         // cards without them, as is also done when importing the old books.
+         // Notice that if there is no primary address, there are no other
+         // ones neither.
+         if ( data.fields[AdbField_EMail].empty() )
+         {
+            m_countWithoutEMail++;
+            continue;
+         }
 
          // The nick name is used as the entry name and so must be unique,
          // except if it's empty, as AdbImport() generates unique names for
@@ -150,6 +164,16 @@ bool AdbVCardImporter::StartImport(const String& filename)
    {
       wxLogWarning(_("Problem found in vCard file \"%s\": %s"),
                    filename, error);
+   }
+
+   if ( m_countWithoutEMail )
+   {
+      wxLogMessage(wxPLURAL("%zu entry without e-mail address in vCard file "
+                            "\"%s\" was skipped.",
+                            "%zu entries without e-mail addresses in vCard "
+                            "file \"%s\" were skipped.",
+                            m_countWithoutEMail),
+                   m_countWithoutEMail, filename);
    }
 
    return true;
