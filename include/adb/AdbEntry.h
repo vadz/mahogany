@@ -15,6 +15,9 @@
 
 #include "MObject.h"    // the base class declaration
 
+#include <ctime>
+#include <optional>
+
 // forward declaration for classes we use
 class AdbElement;
 class AdbEntry;
@@ -101,6 +104,56 @@ enum
   AdbLookup_StartsWith    = 0x0004  // match "foo" as "foo*"
 };
 
+/**
+  Metadata associated with an ADB entry.
+
+  Unlike the fields, this data is not edited by the user and is not copied
+  together with the fields when copying an entry, as the copy is a different
+  entry, with its own identifier and creation time.
+*/
+struct AdbEntryMetadata
+{
+  /// Return the metadata to use for an entry created now.
+  static AdbEntryMetadata ForNewEntry();
+
+  /**
+    Generate a new unique entry identifier.
+
+    The identifier is a version 7 UUID, i.e. it contains the current time in
+    milliseconds followed by random bits, which makes it unique even across
+    different machines.
+  */
+  static String GenerateId();
+
+  /**
+    Return the current time to use for the entry timestamps.
+
+    This is the same as time(nullptr), unless SetNowForTesting() was used.
+  */
+  static time_t Now();
+
+  /**
+    Override the time returned by Now() in the unit tests.
+
+    Pass an empty value to return to using the real time.
+  */
+  static void SetNowForTesting(std::optional<time_t> now);
+
+  /// Unique identifier, may be empty if not supported or not known.
+  String id;
+
+  /// Time of entry creation, if known.
+  std::optional<time_t> created;
+
+  /// Time of the last modification of the entry fields, if known.
+  std::optional<time_t> modified;
+
+  /// True if the entry was created automatically by address autocollection.
+  bool autoCollected = false;
+
+  bool operator==(const AdbEntryMetadata&) const = default;
+};
+
 // ============================================================================
 // ADB classes
 // ============================================================================
@@ -121,11 +174,6 @@ public:
 
   /// get the text describing the user to present the user with
   virtual String GetDescription() const = 0;
-
-  /** Return the icon name if set. The numeric return value must be -1
-      for the default, or an index into the image list in AdbFrame.cpp.
-  */
-  virtual int GetIconId() const { return -1; }
 };
 
 /**
@@ -168,6 +216,24 @@ public:
   virtual bool IsDirty() const = 0;
     /// prevent the entry from saving itself by resetting the dirty flag
   virtual void ClearDirty() = 0;
+
+  // metadata: default implementations are suitable for the providers not
+  // supporting it at all
+    /// get the entry metadata, all fields are empty if not supported
+  virtual AdbEntryMetadata GetMetadata() const { return {}; }
+    /**
+      change the metadata, e.g. when importing the entry from elsewhere.
+
+      Notice that, if this function is called, the modification time is not
+      updated automatically when the entry is saved, even if the fields were
+      changed too.
+     */
+  virtual void SetMetadata(const AdbEntryMetadata& /* meta */) { }
+
+  // folders in which the address of this entry was collected, only supported
+  // by the books for which AdbBook::SupportsFolders() returns true
+    /// add the folder if the entry doesn't have it yet
+  virtual void AddFolder(const String& /* folder */) { }
 
   // other operations
     /// check whether we match the given string (see AdbLookup_xxx constants)

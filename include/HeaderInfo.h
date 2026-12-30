@@ -199,6 +199,18 @@ public:
    HeaderInfo *GetItemByMsgno(MsgnoType msgno) const
       { return GetItemByIndex(GetIdxFromMsgno(msgno)); }
 
+   /**
+      Returns the entry for the given internal index if it was retrieved.
+
+      Unlike GetItemByIndex(), this function never accesses the server and
+      returns nullptr if the header wasn't retrieved yet.
+    */
+   virtual HeaderInfo *GetCachedItemByIndex(MsgnoType n) const = 0;
+
+   /// Same as GetCachedItemByIndex() but takes msgno
+   HeaderInfo *GetCachedItemByMsgno(MsgnoType msgno) const
+      { return GetCachedItemByIndex(GetIdxFromMsgno(msgno)); }
+
    /// Returns the entry which should be shown in the given position.
    HeaderInfo *GetItem(MsgnoType pos) const
       { return GetItemByIndex(GetIdxFromPos(pos)); }

@@ -120,7 +120,7 @@ bool MPineImporter::ImportADB()
    wxString filename = importer->GetDefaultFilename();
    wxLogMessage(_("Starting importing %s address book '%s'..."),
                 "PINE", filename);
-   bool ok = AdbImport(filename, _T("pine.adb"), _T("PINE Address Book"), importer);
+   bool ok = AdbImport(filename, "pine", _T("PINE Address Book"), importer);
 
    importer->DecRef();
 

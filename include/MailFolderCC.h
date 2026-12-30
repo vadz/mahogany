@@ -23,6 +23,10 @@
 
 #include <wx/fontenc.h>    // for wxFontEncoding
 
+#include <functional>
+#include <string>
+#include <vector>
+
 // fwd decls
 class ASMailFolder;
 class MailFolderCC;
@@ -61,6 +65,22 @@ public:
    static bool Rename(const MFolder *mfolder, const String& name);
 
    static long ClearFolder(const MFolder *folder);
+
+   /**
+      Get the names of the direct subfolders of the given IMAP folder.
+
+      Unlike ListFolders(), this function is synchronous and doesn't require
+      the folder to be opened, which is useful if it can't be, e.g. because
+      it can't contain any messages. It uses a new connection to the server,
+      so shouldn't be called often.
+
+      Only the subfolders which can contain messages are returned.
+
+      @param mfolder the IMAP folder to list the subfolders of
+      @return the names of the subfolders relative to this folder, empty if
+         there are none or on error, which is logged by c-client
+    */
+   static std::vector<String> ListSubfolders(const MFolder *mfolder);
 
    static bool CheckStatus(const MFolder *folder);
 
@@ -218,6 +238,68 @@ public:
    //@}
 
    char GetFolderDelimiter() const override;
+
+   /**
+      @name Low level functions used for address books synchronization.
+
+      These functions are not part of MailFolder interface as they are only
+      needed for the real (i.e. not virtual) folders and are designed to be
+      efficient even for big IMAP folders, which is why they work with the
+      UIDs and the raw message texts.
+
+      All of them log the errors and return false or UID_ILLEGAL on error.
+    */
+   //@{
+
+   /// Return the UIDVALIDITY value of the folder.
+   UIdType GetUIDValidity() const;
+
+   /// Get the UIDs of all messages in the folder, in increasing order.
+   bool GetAllUIDs(UIdArray& uids) const;
+
+   /**
+      Get the number of messages in the folder and the UID of the last one.
+
+      This needs at most a single server request to get the UID, if it is
+      not known yet. The UID is set to 0 if the folder is empty.
+    */
+   bool GetMessageCountAndLastUID(MsgnoType& count, UIdType& uid) const;
+
+   /// Function called by GetMessageIdsAfter() for each message.
+   using MessageIdCallback =
+      std::function<void (UIdType uid, const char *messageId)>;
+
+   /**
+      Get the Message-IDs of all messages with UIDs greater than the given one.
+
+      The envelopes of all messages are retrieved using a single request to
+      the server, so this is much more efficient than getting the headers of
+      each message.
+
+      The callback is called for each message in the increasing UID order,
+      the message ID is null if the message doesn't have any.
+    */
+   bool GetMessageIdsAfter(UIdType uidAfter,
+                           const MessageIdCallback& callback) const;
+
+   /**
+      Get the full text of the message, as is, without marking it as seen.
+    */
+   bool GetRawMessage(UIdType uid, std::string& text) const;
+
+   /**
+      Append the messages, which must use CRLF line endings, to the folder.
+
+      If the server supports MULTIAPPEND extension (RFC 3502), all messages
+      are appended using a single command.
+
+      @param messages the message texts
+      @param flags the flags to set for all messages, combination of
+         MailFolder::MSG_STAT_xxx constants
+    */
+   bool AppendRawMessages(const std::vector<std::string>& messages,
+                          int flags);
+   //@}
 
    // unused for now
 #if 0
@@ -486,6 +568,9 @@ private:
 
    /// the number of messages as we know it
    MsgnoType m_nMessages;
+
+   /// the number of messages expunged since the folder was opened
+   unsigned long m_countExpunged = 0;
 
    /// last seen UID
    UIdType m_uidLast;

@@ -71,16 +71,10 @@ In addition:
      otherwise Mac OS 10.3+ ld complains about library header and as
      the result it is not detected by configure.
 
-   - To build with Palm support you need pisock library and headers.
-
    - To rebuild the documentation from sources you need Perl, LaTeX,
      makeindex, dvips, ps2pdf and latex2html - however you may just
      use the prebuilt documentation instead of installing all these
      tools if you don't have them, please see below
-
-   - If you want AvantGo/MAL synchronisation for the PalmOS module,
-     you will need to get the libmal.tar.gz library source from the
-     Mahogany ftp server and unpack it in the extra/src directory.
 
 Please review configure output and config.log file after running
 configure.

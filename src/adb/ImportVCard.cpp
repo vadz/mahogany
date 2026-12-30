@@ -23,13 +23,16 @@
 #ifndef USE_PCH
    #include "Mcommon.h"
 
-   #include <wx/log.h>                  // for wxLogNull
+   #include <wx/log.h>
 #endif // USE_PCH
 
-#include <wx/vcard.h>
+#include <wx/file.h>
 
 #include "adb/AdbEntry.h"
 #include "adb/AdbImport.h"
+#include "adb/AdbVCard.h"
+
+#include <algorithm>
 
 // ----------------------------------------------------------------------------
 // private classes
@@ -40,7 +43,6 @@ class AdbVCardImporter : public AdbImporter
 {
 public:
    AdbVCardImporter() { }
-   virtual ~AdbVCardImporter() { DeleteCards(); }
 
    // implement base class pure virtuals
    String GetDefaultFilename() const override { return wxEmptyString; }
@@ -54,19 +56,19 @@ public:
                     size_t index,
                     AdbEntry *entry) override;
 
-protected:
-   // delete all cards we have
-   void DeleteCards();
-
 private:
-   // import address info
-   void CopyAddress(wxVCardAddress *addr, int fieldFirst, AdbEntry *entry);
-
    // the filename which was tested by CanImport() the last time
    wxString m_filename;
 
-   // and the vCards we loaded from it - if we did
-   wxArrayCards m_cards;
+   // the entries we loaded from it, if any, in the same order as the names
+   // returned by GetEntryNames()
+   std::vector<AdbEntryData> m_entries;
+
+   // the problems found when parsing the file
+   wxArrayString m_errors;
+
+   // the number of cards without any e-mail addresses, which are not imported
+   size_t m_countWithoutEMail = 0;
 
    DECLARE_ADB_IMPORTER();
 };
@@ -88,88 +90,104 @@ IMPLEMENT_ADB_IMPORTER(AdbVCardImporter,
 // AdbVCardImporter
 // ----------------------------------------------------------------------------
 
-void AdbVCardImporter::DeleteCards()
-{
-   size_t count = m_cards.size();
-   for ( size_t n = 0; n < count; n++ )
-   {
-      delete m_cards[n];
-   }
-
-   m_cards.clear();
-}
-
 bool AdbVCardImporter::CanImport(const String& filename)
 {
    if ( filename != m_filename )
    {
       m_filename = filename;
-      DeleteCards(); // if we had any old ones, harmles otherwise
+      m_entries.clear();
+      m_errors.clear();
+      m_countWithoutEMail = 0;
 
-      // suppress possible error messages from CreateFromFile(), we only want
-      // to check if it succeeded
+      // Don't give errors about the files which can't be read, we only need
+      // to check if we can import them.
       wxLogNull nolog;
 
-      m_cards = wxVCard::CreateFromFile(filename);
+      wxFile file(filename);
+      if ( !file.IsOpened() )
+         return false;
+
+      const wxFileOffset len = file.Length();
+      if ( len <= 0 )
+         return false;
+
+      std::string text(static_cast<size_t>(len), '\0');
+      if ( file.Read(&text[0], text.size()) != static_cast<ssize_t>(len) )
+         return false;
+
+      for ( const auto& card : vCard::Parse(text, &m_errors) )
+      {
+         auto data = AdbEntryFromVCard(card);
+
+         // Address books are used for e-mail addresses, so don't import the
+         // cards without them, as is also done when importing the old books.
+         // Notice that if there is no primary address, there are no other
+         // ones neither.
+         if ( data.fields[AdbField_EMail].empty() )
+         {
+            m_countWithoutEMail++;
+            continue;
+         }
+
+         // The nick name is used as the entry name and so must be unique,
+         // except if it's empty, as AdbImport() generates unique names for
+         // such entries.
+         const String& name = data.fields[AdbField_NickName];
+         const auto sameName = [&name](const AdbEntryData& other)
+         {
+            return other.fields[AdbField_NickName] == name;
+         };
+
+         if ( !name.empty() &&
+               std::any_of(m_entries.begin(), m_entries.end(), sameName) )
+         {
+            // TODO: ask to rename it?
+            m_errors.push_back(String::Format(_("Skipping duplicate entry "
+                                                "\"%s\"."), name));
+            continue;
+         }
+
+         m_entries.push_back(data);
+      }
    }
    // else: we already tried loading cards from this file
 
-   return !m_cards.empty();
+   return !m_entries.empty();
 }
 
 bool AdbVCardImporter::StartImport(const String& filename)
 {
-   return CanImport(filename);
+   if ( !CanImport(filename) )
+      return false;
+
+   for ( const auto& error : m_errors )
+   {
+      wxLogWarning(_("Problem found in vCard file \"%s\": %s"),
+                   filename, error);
+   }
+
+   if ( m_countWithoutEMail )
+   {
+      wxLogMessage(wxPLURAL("%zu entry without e-mail address in vCard file "
+                            "\"%s\" was skipped.",
+                            "%zu entries without e-mail addresses in vCard "
+                            "file \"%s\" were skipped.",
+                            m_countWithoutEMail),
+                   m_countWithoutEMail, filename);
+   }
+
+   return true;
 }
 
 size_t AdbVCardImporter::GetEntryNames(const String& path,
                                        wxArrayString& entries) const
 {
-   wxCHECK_MSG( !path, 0, _T("path can be only empty in AdbVCardImporter") );
+   wxCHECK_MSG( path.empty(), 0, "path can be only empty in AdbVCardImporter" );
 
-   // we suppose that vCard contains info for just one person
+   for ( const auto& data : m_entries )
+      entries.push_back(data.fields[AdbField_NickName]);
 
-   // how to construct a nick name for a vCard? there doesn't seem to be any
-   // natural choice for this, so just take the family name instead
-   wxString familyname, givenname;
-   size_t countImported = 0,
-          countAll = m_cards.size();
-   for ( size_t n = 0; n < countAll; n++ )
-   {
-      if ( m_cards[n]->GetName(&familyname, &givenname) )
-      {
-         // it may happen that we do have the name property but without the
-         // family name field
-         if ( familyname.empty() )
-         {
-            if ( givenname.empty() )
-            {
-               // what else can we do?
-               wxLogDebug(_T("Skipping vCard without name."));
-
-               continue;
-            }
-            else
-            {
-               familyname = givenname;
-            }
-         }
-
-         if ( entries.Index(familyname) != wxNOT_FOUND )
-         {
-            // TODO: ask to rename it?
-            wxLogDebug(_T("Skipping vCard with duplicate name."));
-         }
-         else
-         {
-            countImported++;
-            entries.Add(familyname);
-         }
-      }
-      //else: what to do with unnamed properties? (TODO: try full name?)
-   }
-
-   return countImported;
+   return m_entries.size();
 }
 
 size_t AdbVCardImporter::GetGroupNames(const String& /* path */,
@@ -184,233 +202,34 @@ bool AdbVCardImporter::ImportEntry(const String& path,
                                    size_t index,
                                    AdbEntry *entry)
 {
-   wxCHECK_MSG( !path && (index < m_cards.size()), false,
-                _T("unexpected params in AdbVCardImporter") );
+   wxCHECK_MSG( path.empty() && (index < m_entries.size()), false,
+                "unexpected params in AdbVCardImporter" );
 
-   // set all simple fields
-   wxString val;
-   wxVCard *vcard = m_cards[index];
+   const AdbEntryData& data = m_entries[index];
 
-   #define COPY_FIELD(field, prop)  \
-      if ( vcard->Get##prop(&val) ) entry->SetField(AdbField_##field, val)
-
-   COPY_FIELD(FullName, FullName);
-   COPY_FIELD(Title, BusinessRole);
-   COPY_FIELD(Birthday, BirthDayString);
-   COPY_FIELD(Comments, Comment);
-   COPY_FIELD(HomePage, URL);
-
-   #undef COPY_FIELD
-
-   // now transfer name properties
-   wxString familyName, givenName, namePrefix;
-   if ( vcard->GetName(&familyName, &givenName, nullptr, &namePrefix) )
+   for ( size_t n = 0; n < AdbField_Max; n++ )
    {
-      if ( !!familyName )
-         entry->SetField(AdbField_FamilyName, familyName);
-      if ( !!givenName )
-         entry->SetField(AdbField_FirstName, givenName);
-      if ( !!namePrefix )
-         entry->SetField(AdbField_Prefix, namePrefix);
+      switch ( n )
+      {
+         case AdbField_NickName:
+            // This is the entry name and was already set when creating it.
+         case AdbField_OtherEMails:
+         case AdbField_O_AddrPageLast:
+            // These are not real fields.
+            break;
+
+         default:
+            if ( !data.fields[n].empty() )
+               entry->SetField(n, data.fields[n]);
+      }
    }
 
-   // and org ones
-   wxString org, dept;
-   if ( vcard->GetOrganization(&org, &dept) )
-   {
-      // merge them together
-      wxString orgfull;
-      orgfull << org << _T("; ") << dept;
-      entry->SetField(AdbField_Organization, orgfull);
-   }
+   for ( const auto& email : data.emails )
+      entry->AddEMail(email);
 
-   // deal with emails
-   void *cookie;
-
-   bool hasPrimaryEMail = false;
-   wxVCardEMail *email = vcard->GetFirstEMail(&cookie);
-   while ( email )
-   {
-      if ( hasPrimaryEMail )
-      {
-         entry->AddEMail(email->GetEMail());
-      }
-      else
-      {
-         entry->SetField(AdbField_EMail, email->GetEMail());
-
-         hasPrimaryEMail = true;
-      }
-
-      delete email;
-
-      email = vcard->GetNextEMail(&cookie);
-   }
-
-   // and with addresses: the problem here is that vCard has an arbitrary number
-   // of addresses each of them being a home one, work one or may be both at
-   // once, and we want exactly one of each
-   wxVCardAddress *addrHome = nullptr,
-                  *addrWork = nullptr;
-   wxVCardAddress *addr = vcard->GetFirstAddress(&cookie);
-   while ( addr && (!addrHome || !addrWork) )
-   {
-      int flags = addr->GetFlags();
-      bool isHome = (flags & wxVCardAddress::Home) != 0;
-      bool isWork = (flags & wxVCardAddress::Work) != 0;
-
-      // try to detect if it is a home address
-      if ( isHome )
-      {
-         if ( !isWork )
-         {
-            // this is definitely the home address!
-            if ( addrHome != addrWork )
-               delete addrHome;
-
-            addrHome = addr;
-         }
-         else
-         {
-            // it may be home address or may be not, take it if we don't have
-            // anything else
-            if ( !addrHome )
-               addrHome = addr;
-         }
-      }
-
-      // and now apply the same logic to the work address as well
-      if ( isWork )
-      {
-         if ( !isHome )
-         {
-            if ( addrWork != addrHome )
-               delete addrHome;
-
-            addrWork = addr;
-         }
-         else
-         {
-            if ( !addrWork )
-               addrWork = addr;
-         }
-      }
-
-      // don't delete it if we must use it later
-      if ( addr != addrHome && addr != addrWork )
-      {
-         delete addr;
-      }
-
-      addr = vcard->GetNextAddress(&cookie);
-   }
-
-   // import and delete one or both addresses
-   if ( addrHome )
-   {
-      CopyAddress(addrHome, AdbField_H_AddrPageFirst, entry);
-
-      if ( addrHome != addrWork )
-         delete addrHome;
-   }
-
-   if ( addrWork )
-   {
-      CopyAddress(addrWork, AdbField_O_AddrPageFirst, entry);
-
-      delete addrWork;
-   }
-
-   // finally, deal with phones: this is even worse than addresses as we have
-   // the same problem here and we also want to distinguish between fax and
-   // normal phone numbers while they are just all the same in vCard...
-   //
-   // FIXME well, so I decided to do it simply instead of thinking about how to
-   //       do it really well... if someone ever complains about it, this should
-   //       be fixed
-   wxVCardPhoneNumber *phoneWork = nullptr,
-                      *phoneHome = nullptr,
-                      *faxWork = nullptr,
-                      *faxHome = nullptr;
-   wxVCardPhoneNumber *phone = vcard->GetFirstPhoneNumber(&cookie);
-   while ( phone )
-   {
-      int flags = phone->GetFlags();
-      if ( flags & wxVCardPhoneNumber::Home )
-      {
-         if ( flags & wxVCardPhoneNumber::Voice )
-         {
-            if ( !phoneHome )
-            {
-               entry->SetField(AdbField_H_Phone, phone->GetNumber());
-
-               phoneHome = phone;
-            }
-         }
-         if ( flags & wxVCardPhoneNumber::Fax )
-         {
-            if ( !faxHome )
-            {
-               entry->SetField(AdbField_H_Fax, phone->GetNumber());
-
-               faxHome = phone;
-            }
-         }
-      }
-      if ( flags & wxVCardPhoneNumber::Work )
-      {
-         if ( flags & wxVCardPhoneNumber::Voice )
-         {
-            if ( !phoneWork )
-            {
-               entry->SetField(AdbField_O_Phone, phone->GetNumber());
-
-               phoneWork = phone;
-            }
-         }
-         if ( flags & wxVCardPhoneNumber::Fax )
-         {
-            if ( !faxWork )
-            {
-               entry->SetField(AdbField_O_Fax, phone->GetNumber());
-
-               faxWork = phone;
-            }
-         }
-      }
-
-      delete phone;
-
-      phone = vcard->GetNextPhoneNumber(&cookie);
-   }
+   // Don't import the metadata: the imported entries are new entries, and
+   // using the UID of the card for them would prevent importing the same
+   // card into the same book more than once under a different name.
 
    return true;
-}
-
-// ----------------------------------------------------------------------------
-// helpers
-// ----------------------------------------------------------------------------
-
-void AdbVCardImporter::CopyAddress(wxVCardAddress *addr,
-                                   int field,
-                                   AdbEntry *entry)
-{
-   wxString val;
-
-   // note that we offset the index of SetField()
-   #define COPY_ADDR_FIELD(adb, vcf)                                          \
-      val = addr->Get##vcf();                                                 \
-      if ( !!val )                                                            \
-         entry->SetField(field + AdbField_H_##adb - AdbField_H_AddrPageFirst, \
-                         val)
-
-   COPY_ADDR_FIELD(StreetNo, ExtAddress);
-   COPY_ADDR_FIELD(Street, Street);
-   COPY_ADDR_FIELD(Locality, Region);
-   COPY_ADDR_FIELD(City, Locality);
-   COPY_ADDR_FIELD(Postcode, PostalCode);
-   COPY_ADDR_FIELD(POBox, PostOffice);
-   COPY_ADDR_FIELD(Country, Country);
-
-   #undef COPY_ADDR_FIELD
 }

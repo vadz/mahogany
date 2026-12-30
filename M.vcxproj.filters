@@ -68,9 +68,6 @@
     <Filter Include="Source Files\modules\spam">
       <UniqueIdentifier>{eadae50a-75bd-4c3e-8f70-ef7543342ab2}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\vcard">
-      <UniqueIdentifier>{215d33b2-cc05-4137-9630-8dbeabec65ab}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Header Files">
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hpp;hxx;hm;inl;inc;xsd</Extensions>
@@ -375,10 +372,16 @@
     <ClCompile Include="src\mail\VMessage.cpp">
       <Filter>Source Files\mail</Filter>
     </ClCompile>
+    <ClCompile Include="lib\sqlite3\sqlite3.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbDialogs.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
     <ClCompile Include="src\adb\AdbEntry.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\AdbEntryMetadata.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
     <ClCompile Include="src\adb\AdbExport.cpp">
@@ -393,6 +396,15 @@
     <ClCompile Include="src\adb\AdbManager.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
+    <ClCompile Include="src\adb\AdbMessage.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\AdbMigrate.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\AdbMigrateBooks.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
     <ClCompile Include="src\adb\AdbModule.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
@@ -402,22 +414,25 @@
     <ClCompile Include="src\adb\Collect.cpp">
       <Filter>Source Files\adb</Filter>
     </ClCompile>
-    <ClCompile Include="src\adb\ProvBbdb.cpp">
-      <Filter>Source Files\adb\providers</Filter>
+    <ClCompile Include="src\adb\AdbSQLiteStore.cpp">
+      <Filter>Source Files\adb</Filter>
     </ClCompile>
-    <ClCompile Include="src\adb\ProvDummy.cpp">
-      <Filter>Source Files\adb\providers</Filter>
+    <ClCompile Include="src\adb\AdbSync.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\AdbSyncMail.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\AdbVCard.cpp">
+      <Filter>Source Files\adb</Filter>
+    </ClCompile>
+    <ClCompile Include="src\adb\VCard.cpp">
+      <Filter>Source Files\adb</Filter>
     </ClCompile>
     <ClCompile Include="src\adb\ProvFC.cpp">
       <Filter>Source Files\adb\providers</Filter>
     </ClCompile>
-    <ClCompile Include="src\adb\ProvLine.cpp">
-      <Filter>Source Files\adb\providers</Filter>
-    </ClCompile>
-    <ClCompile Include="src\adb\ProvPalm.cpp">
-      <Filter>Source Files\adb\providers</Filter>
-    </ClCompile>
-    <ClCompile Include="src\adb\ProvPasswd.cpp">
+    <ClCompile Include="src\adb\ProvSQLite.cpp">
       <Filter>Source Files\adb\providers</Filter>
     </ClCompile>
     <ClCompile Include="src\adb\ExportText.cpp">
@@ -510,9 +525,6 @@
     <ClCompile Include="src\modules\Migrate.cpp">
       <Filter>Source Files\modules</Filter>
     </ClCompile>
-    <ClCompile Include="src\modules\PalmOS.cpp">
-      <Filter>Source Files\modules</Filter>
-    </ClCompile>
     <ClCompile Include="src\modules\viewflt\PGP.cpp">
       <Filter>Source Files\modules\viewflt</Filter>
     </ClCompile>
@@ -572,12 +584,6 @@
     </ClCompile>
     <ClCompile Include="src\modules\spam\ServerSideFilter.cpp">
       <Filter>Source Files\modules\spam</Filter>
-    </ClCompile>
-    <ClCompile Include="src\wx\common\vcard.cpp">
-      <Filter>Source Files\vcard</Filter>
-    </ClCompile>
-    <ClCompile Include="src\wx\generic\vcarddlg.cpp">
-      <Filter>Source Files\vcard</Filter>
     </ClCompile>
     <ClCompile Include="src\gui\wxMLog.cpp">
       <Filter>Source Files\gui</Filter>

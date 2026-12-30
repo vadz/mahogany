@@ -16,15 +16,6 @@
 /** Define if you have the <compface.h> header file.  -- we always have it */
 #define HAVE_COMPFACE_H 1
 
-/** Do we have the pisock library and headers? */
-#undef USE_PISOCK
-
-/** Do we have a pisock library with setmaxspeed? */
-#undef HAVE_PI_SETMAXSPEED
-
-/** Do we have a pisock library with pi_accept_to? */
-#undef HAVE_PI_ACCEPT_TO
-
 /** Define if you use Python. */
 #undef USE_PYTHON
 

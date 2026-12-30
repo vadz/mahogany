@@ -72,6 +72,8 @@
 
 // our public interface
 #include "adb/AdbFrame.h"
+#include "adb/AdbMigrate.h"
+#include "adb/AdbSyncMail.h"
 
 #include <vector>
 
@@ -209,6 +211,9 @@ public:
 
 private:
   wxString m_fields[AdbField_Max];
+
+  // additional e-mails are not stored in m_fields[AdbField_OtherEMails]
+  wxArrayString m_emails;
 };
 
 // ----------------------------------------------------------------------------
@@ -558,9 +563,7 @@ public:
     Book,
     Address,
     Opened,
-    Closed,
-    PalmOSBook, // if changes from 5, must be changed in ProvPalm.h, too!
-    BbdbBook // if changes from 5, must be changed in ProvBbdb.cpp, too!
+    Closed
   };
 
 private:
@@ -686,8 +689,14 @@ public:
   // operations
   void Load();
 
+  // reload all books after they were changed outside of the editor
+  void ReloadBooks();
+
   // queries
   static bool IsEditorShown() { return ms_nAdbFrames > 0; }
+
+  // true if the entry being edited has unsaved changes
+  bool HasUnsavedChanges() const;
 
   // callbacks
   bool OnMEvent(MEventData& event) override;
@@ -763,6 +772,11 @@ public:
   void ExportAdb();
     // ask the user for filename and import the ADB from this file
   bool ImportAdb();
+    // import all the old .adb books into the local database
+  void ImportOldAdbs();
+
+    // synchronize all the books in the local database with the server
+  void SyncBooks();
 
     // create a vCard from the current entry
   void ExportVCardEntry();
@@ -795,6 +809,18 @@ private:
   // moves the selection to this entry, expanding the tree branches if
   // necessary. returns FALSE if entry not found.
   bool MoveSelection(const wxString& strEntry);
+
+  // select the root, to allow recreating the tree after this, and save all
+  // the changes to the books, returns false if saving failed
+  bool SaveAllAndSelectRoot();
+
+  // prepare for reloading the books: remember the state of the tree and save
+  // all changes, returns false if saving failed
+  bool PrepareReload();
+
+  // reload the books and restore the state of the tree remembered by
+  // PrepareReload()
+  void DoReload();
 
   // set tree item's icon according to it's state
   void SetTreeItemIcon(const wxTreeItemId& id, wxAdbTree::ImageListImage icon);
@@ -1201,6 +1227,39 @@ void ShowAdbFrame(wxFrame *parent)
   mApplication->GetProfile()->writeEntry(MP_SHOWADBEDITOR, true);
 }
 
+bool IsAdbFrameShown()
+{
+  return wxAdbEditFrame::IsEditorShown();
+}
+
+// return the ADB editor frame if it's shown or NULL
+static wxAdbEditFrame *GetAdbFrame()
+{
+  for ( wxWindowList::compatibility_iterator
+          node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext() ) {
+    wxAdbEditFrame * const
+      frame = dynamic_cast<wxAdbEditFrame *>(node->GetData());
+    if ( frame && !frame->IsBeingDeleted() )
+      return frame;
+  }
+
+  return nullptr;
+}
+
+bool HasAdbFrameUnsavedChanges()
+{
+  const wxAdbEditFrame * const frame = GetAdbFrame();
+
+  return frame && frame->HasUnsavedChanges();
+}
+
+void ReloadAdbFrameBooks()
+{
+  wxAdbEditFrame * const frame = GetAdbFrame();
+  if ( frame )
+    frame->ReloadBooks();
+}
+
 void AddBookToAdbEditor(const String& adbname, const String& provname)
 {
   if ( wxAdbEditFrame::IsEditorShown() )
@@ -1435,39 +1494,15 @@ void wxAdbEditFrame::RestoreSettings1()
 
   // if there are no address books at all, load at least the autocollect book
   if ( !m_astrAdb.Count() ) {
-    String bookAutoCollect = READ_APPCONFIG_TEXT(MP_AUTOCOLLECT_ADB);
-    if ( !wxIsAbsolutePath(bookAutoCollect) ) {
-      bookAutoCollect.Prepend(mApplication->GetLocalDir() + _T('/'));
-    }
-    m_astrAdb.Add(bookAutoCollect);
+    m_astrAdb.Add(READ_APPCONFIG_TEXT(MP_AUTOCOLLECT_ADB));
 
     // it should be empty anyhow, but just in case
     m_astrProviders.Empty();
-    AdbDataProvider *provDef = AdbDataProvider::GetNativeProvider();
-    String nameDef;
-    if ( provDef ) {
-      nameDef = provDef->GetProviderName();
 
-      provDef->DecRef();
-    }
-    else {
-      wxFAIL_MSG( _T("no default ADB provider?") );
-    }
-
-    m_astrProviders.Add(nameDef);
-
-    // under Unix, use the ADB for the users from /etc/passwd
-#ifdef OS_UNIX
-    AdbDataProvider *provPasswd =
-      AdbDataProvider::GetProviderByName(_T("PasswdDataProvider"));
-    if ( provPasswd )
-    {
-      m_astrAdb.Add(wxEmptyString);  // no name for this provider
-      m_astrProviders.Add(provPasswd->GetProviderName());
-
-      provPasswd->DecRef();
-    }
-#endif // OS_UNIX
+    // use empty provider to autodetect the format of the book, as it's done
+    // when autocollecting the addresses: it can be either an old book or an
+    // SQLite one, which is created if it doesn't exist yet
+    m_astrProviders.Add(wxString());
   }
 
   // now, m_astrAdb contains all previously opened ADBs: then copy the ones
@@ -1497,10 +1532,19 @@ void wxAdbEditFrame::RestoreSettings1()
     strProv = m_astrProviders[nAdb];
     // GetProviderByName would return NULL anyhow, but why call it in the
     // first place?
-    if ( wxIsEmpty(strProv) )
+    if ( wxIsEmpty(strProv) ) {
       pProvider = nullptr;
-    else
+    }
+    else {
       pProvider = AdbDataProvider::GetProviderByName(strProv);
+      if ( !pProvider ) {
+        // this can happen for the books created by the providers which were
+        // removed, just forget about them
+        wxLogMessage(_("Address books of type \"%s\" are not supported any "
+                       "longer and won't be opened."), strProv);
+        continue;
+      }
+    }
 
     if ( pProvider ) {
       // we need to be able to open it at least in read only mode, this doesn't
@@ -2010,6 +2054,14 @@ void wxAdbEditFrame::OnMenuCommand(wxCommandEvent& event)
       ImportAdb();
       break;
 
+    case WXMENU_ADBBOOK_IMPORT_OLD:
+      ImportOldAdbs();
+      break;
+
+    case WXMENU_ADBBOOK_SYNC:
+      SyncBooks();
+      break;
+
     case WXMENU_ADBBOOK_EXPORT:
       ExportAdb();
       break;
@@ -2281,6 +2333,114 @@ bool wxAdbEditFrame::ImportAdb()
   }
 
   return ok;
+}
+
+bool wxAdbEditFrame::SaveAllAndSelectRoot()
+{
+  // select the root, which remains valid after recreating the tree: this
+  // also saves the changes to the entry being currently edited, if any
+  m_treeAdb->SelectItem(m_root->GetId());
+  m_notebook->ChangeData(nullptr);
+  m_current = m_root;
+
+  size_t nCount = m_root->GetChildrenCount();
+  for ( size_t n = 0; n < nCount; n++ ) {
+    AdbTreeBook *book = (AdbTreeBook *)m_root->GetChild(n);
+    if ( !book->Flush() ) {
+      wxLogError(_("Failed to save the address book '%s'."), book->GetName());
+      return false;
+    }
+  }
+
+  return true;
+}
+
+void wxAdbEditFrame::ImportOldAdbs()
+{
+  const wxTreeItemId idOldSel = m_treeAdb->GetSelection();
+
+  // the import reads the books from disk, so save all changes to them first
+  bool ok = SaveAllAndSelectRoot();
+  if ( ok ) {
+    // the import uses the list of books from the config, so update it too
+    SaveSettings();
+
+    ok = AdbMigrateBooks(this, AdbMigrateCaller::Editor);
+  }
+
+  if ( !ok ) {
+    if ( idOldSel.IsOk() )
+      m_treeAdb->SelectItem(idOldSel);
+
+    return;
+  }
+
+  // reload the list of books, which was updated by the import, and recreate
+  // all of them, as the old books were replaced with the new ones
+  m_astrAdb.clear();
+  m_astrProviders.clear();
+
+  wxConfigBase *conf = wxConfigBase::Get();
+  if ( conf ) {
+    conf->SetPath(GetAdbEditorConfigPath());
+    RestoreArray(conf, m_astrAdb, aszConfigNames[ConfigName_AddressBooks]);
+    RestoreArray(conf, m_astrProviders,
+                 aszConfigNames[ConfigName_AddressBookProviders]);
+  }
+
+  m_root->Refresh(*m_treeAdb);
+  m_treeAdb->Expand(m_root->GetId());
+}
+
+bool wxAdbEditFrame::PrepareReload()
+{
+  // remember the state of the tree to restore it after reloading it
+  m_strSelection = m_current->GetFullName();
+  m_astrBranches.Empty();
+  SaveExpandedBranches(m_root);
+
+  if ( !SaveAllAndSelectRoot() ) {
+    MoveSelection(m_strSelection);
+    return false;
+  }
+
+  return true;
+}
+
+void wxAdbEditFrame::DoReload()
+{
+  m_root->Refresh(*m_treeAdb);
+
+  // don't complain about the entries which don't exist any more
+  wxLogNull noLog;
+  RestoreSettings2();
+}
+
+bool wxAdbEditFrame::HasUnsavedChanges() const
+{
+  return m_notebook->IsDirty();
+}
+
+void wxAdbEditFrame::ReloadBooks()
+{
+  if ( PrepareReload() )
+    DoReload();
+}
+
+void wxAdbEditFrame::SyncBooks()
+{
+  // synchronization uses the data in the database, so save all changes first
+  if ( !PrepareReload() )
+    return;
+
+  const bool ok = AdbSyncAllBooks(this);
+
+  // reload the books even if synchronization failed, as some of them could
+  // have been changed by it
+  DoReload();
+
+  if ( ok )
+    wxLogStatus(this, _("Address books synchronized."));
 }
 
 void wxAdbEditFrame::ExportVCardEntry()
@@ -2626,7 +2786,7 @@ void wxAdbEditFrame::OnUpdateExportVCard(wxUpdateUIEvent& event)
 
 void wxAdbEditFrame::OnUpdateImportVCard(wxUpdateUIEvent& event)
 {
-  event.Enable( m_current->IsGroup() );
+  event.Enable( m_current->IsGroup() && !m_current->IsRoot() );
 }
 
 void wxAdbEditFrame::OnActivate(wxActivateEvent& event)
@@ -3171,9 +3331,7 @@ wxAdbTree::wxAdbTree(wxAdbEditFrame *frame, wxWindow *parent, long id)
     "adb_book",
     "adb_address",
     "adb_opened",
-    "adb_closed",
-    "adb_palmos",
-    "adb_bbdb"
+    "adb_closed"
   };
 
   wxImageList *imageList = new wxImageList(16, 16, false, WXSIZEOF(aszImages));
@@ -3854,23 +4012,13 @@ void AdbTreeElement::TreeInsert(wxTreeCtrl& tree)
      break;
 
   case TreeElement_Group:
-  {
-     AdbElement *group = ((AdbTreeNode *)this)->AdbGroup();
-     if(group)
-        image = group->GetIconId();
-     if(image == -1)
-        image = wxAdbTree::Closed;
+     image = wxAdbTree::Closed;
      break;
-  }
+
   case TreeElement_Book:
-  {
-     AdbBook *book = ((AdbTreeBook *)this)->GetBook();
-     if(book)
-        image = book->GetIconId();
-     if(image == -1)
-        image = wxAdbTree::Book;
+     image = wxAdbTree::Book;
      break;
-  }
+
   case TreeElement_Root:
      image = wxAdbTree::Library;
      break;
@@ -3958,9 +4106,24 @@ void AdbTreeEntry::CopyData(const AdbTreeEntry& other)
 
 AdbData::AdbData(const AdbEntry& entry)
 {
+  // use GetFieldInternal() to copy the field values as they are stored and
+  // not those synthesized by GetField() for empty first and family names
   for ( size_t i = 0; i < AdbField_Max; i++ )
   {
-    entry.GetField(i, &m_fields[i]);
+    // this field is not used, the e-mails are accessed separately
+    if ( i == AdbField_OtherEMails )
+      continue;
+
+    entry.GetFieldInternal(i, &m_fields[i]);
+  }
+
+  const size_t count = entry.GetEMailCount();
+  m_emails.reserve(count);
+  for ( size_t n = 0; n < count; n++ )
+  {
+    wxString email;
+    entry.GetEMail(n, &email);
+    m_emails.push_back(email);
   }
 }
 
@@ -3968,7 +4131,16 @@ void AdbData::Copy(AdbEntry *entry)
 {
   for ( size_t i = 0; i < AdbField_Max; i++ )
   {
+    if ( i == AdbField_OtherEMails )
+      continue;
+
     entry->SetField(i, m_fields[i]);
+  }
+
+  entry->ClearExtraEMails();
+  for ( const auto& email : m_emails )
+  {
+    entry->AddEMail(email);
   }
 }
 

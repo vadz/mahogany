@@ -36,7 +36,6 @@
 #define MH_COMPOSE_NEWS      2101
 #define MH_ADB               3000
 #define MH_ADB_ADB           3001
-#define MH_ADB_BBDB          3002
 #define MH_ADB_USING         3100
 #define MH_ADB_FRAME         3200
 #define MH_OPAGE_COMPOSE     4100
@@ -68,9 +67,6 @@
 /** All modules related help should be from this value on and be
     reported to the main authors for inclusion in the docs. */
 #define MH_MODULES          10000
-/// PalmOS connectivity module help range: (10-19)
-#define MH_MODULES_PALMOS          10010
-#define MH_MODULES_PALMOS_CONFIG   10011
 /// Calendar module
 #define MH_MODULES_CALENDAR          10020
 #define MH_MODULES_CALENDAR_CONFIG   10021

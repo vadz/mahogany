@@ -31,11 +31,11 @@
 
 #include "adb/AdbEntry.h"
 #include "adb/AdbExport.h"
+#include "adb/AdbVCard.h"
 
 #include <wx/dir.h>
-#include <wx/datetime.h>
+#include <wx/file.h>
 #include <wx/persctrl.h>
-#include <wx/vcard.h>
 
 // ----------------------------------------------------------------------------
 // private classes
@@ -79,147 +79,58 @@ IMPLEMENT_ADB_EXPORTER(AdbVCardExporter,
 bool AdbVCardExporter::DoExportEntry(const AdbEntry& entry,
                                      const wxString& filename)
 {
-   // create and fill the vCard object
-   wxVCard vcard;
+   AdbEntryData data;
 
-   // first the simple things
-   wxString val;
-
-   #define COPY_ADB_TO_VCARD(field, prop)       \
-      entry.GetField(AdbField_##field, &val);   \
-      if ( !!val )                              \
-         vcard.Set##prop(val)
-
-   COPY_ADB_TO_VCARD(FullName, FullName);
-
-   wxString familyName = entry.GetField(AdbField_FamilyName),
-            firstName = entry.GetField(AdbField_FirstName),
-            prefix = entry.GetField(AdbField_Prefix);
-   if ( !!familyName || !!firstName || !!prefix )
+   // Use the field values as they're stored, without the defaults provided
+   // by GetField().
+   for ( size_t n = 0; n < AdbField_Max; n++ )
    {
-      vcard.SetName(familyName,
-                    firstName,
-                    wxEmptyString, // no middle name in the ADB
-                    prefix);
-   }
-   else
-   {
-      // we must have a name
-      vcard.SetName(entry.GetField(AdbField_NickName));
+      switch ( n )
+      {
+         case AdbField_OtherEMails:
+         case AdbField_O_AddrPageLast:
+            // These are not real fields.
+            break;
+
+         default:
+            entry.GetFieldInternal(n, &data.fields[n]);
+      }
    }
 
-   COPY_ADB_TO_VCARD(Title, Title);
-   COPY_ADB_TO_VCARD(Organization, Organization);
-
-   wxDateTime dt;
-   entry.GetField(AdbField_Birthday, &val);
-   if ( !val.empty() )
+   // Except for the full name, which is used by the other programs to show
+   // the card, so it shouldn't be empty.
+   String& fullName = data.fields[AdbField_FullName];
+   if ( fullName.empty() )
    {
-      wxString::const_iterator end;
-      if ( dt.ParseDate(val, &end) && end == val.end() )
-         vcard.SetBirthDay(dt);
-      else
-         wxLogWarning(_("Failed to export birthday string \"%s\" as date."),
-                      val);
+      fullName = data.fields[AdbField_FirstName];
+
+      const String& familyName = data.fields[AdbField_FamilyName];
+      if ( !familyName.empty() )
+      {
+         if ( !fullName.empty() )
+            fullName += ' ';
+         fullName += familyName;
+      }
+
+      if ( fullName.empty() )
+         fullName = data.fields[AdbField_NickName];
    }
 
-   COPY_ADB_TO_VCARD(Comments, Comment);
-   COPY_ADB_TO_VCARD(HomePage, URL);
-
-   #undef COPY_ADB_TO_VCARD
-
-   // create two address entries: one for home, another for work
-   // (assume that city must be specified and don't create address entry if it
-   // is not)
-   if ( !!entry.GetField(AdbField_H_City) )
-   {
-      vcard.AddAddress(
-                        entry.GetField(AdbField_H_POBox),
-                        entry.GetField(AdbField_H_StreetNo),
-                        entry.GetField(AdbField_H_Street),
-                        entry.GetField(AdbField_H_City),
-                        entry.GetField(AdbField_H_Locality),
-                        entry.GetField(AdbField_H_Postcode),
-                        entry.GetField(AdbField_H_Country),
-                        wxVCardAddress::Home |
-                        wxVCardAddress::Intl |
-                        wxVCardAddress::Parcel |
-                        wxVCardAddress::Postal
-                      );
-   }
-
-   if ( !!entry.GetField(AdbField_O_City) )
-   {
-      vcard.AddAddress(
-                        entry.GetField(AdbField_O_POBox),
-                        entry.GetField(AdbField_O_StreetNo),
-                        entry.GetField(AdbField_O_Street),
-                        entry.GetField(AdbField_O_City),
-                        entry.GetField(AdbField_O_Locality),
-                        entry.GetField(AdbField_O_Postcode),
-                        entry.GetField(AdbField_O_Country),
-                        wxVCardAddress::Work |
-                        wxVCardAddress::Intl |
-                        wxVCardAddress::Parcel |
-                        wxVCardAddress::Postal
-                      );
-   }
-
-   // and 4 phone number entries: voice/fax home/work
-   val = entry.GetField(AdbField_H_Phone);
-   if ( !!val )
-   {
-      vcard.AddPhoneNumber(
-                           val,
-                           wxVCardPhoneNumber::Home |
-                           wxVCardPhoneNumber::Voice
-                          );
-   }
-   val = entry.GetField(AdbField_H_Fax);
-   if ( !!val )
-   {
-      vcard.AddPhoneNumber(
-                           val,
-                           wxVCardPhoneNumber::Home |
-                           wxVCardPhoneNumber::Fax
-                          );
-   }
-
-   val = entry.GetField(AdbField_O_Phone);
-   if ( !!val )
-   {
-      vcard.AddPhoneNumber(
-                           val,
-                           wxVCardPhoneNumber::Work |
-                           wxVCardPhoneNumber::Voice
-                          );
-   }
-   val = entry.GetField(AdbField_O_Fax);
-   if ( !!val )
-   {
-      vcard.AddPhoneNumber(
-                           val,
-                           wxVCardPhoneNumber::Home |
-                           wxVCardPhoneNumber::Fax
-                          );
-   }
-
-   // then all emails
-   wxString email = entry.GetField(AdbField_EMail);
-   if ( !!email )
-      vcard.AddEMail(email);
-
-   size_t countEmail = entry.GetEMailCount();
+   const size_t countEmail = entry.GetEMailCount();
+   data.emails.resize(countEmail);
    for ( size_t nEmail = 0; nEmail < countEmail; nEmail++ )
-   {
-      entry.GetEMail(nEmail, &email);
-      vcard.AddEMail(email);
-   }
+      entry.GetEMail(nEmail, &data.emails[nEmail]);
 
-   // TODO: use X-properties to save additional fields (ICQ, Prefers HTML)
+   // Export the metadata too, as it allows recognizing the same entry if it
+   // is exported again.
+   data.meta = entry.GetMetadata();
 
-   // write vCard to the file
-   if ( !vcard.Write(filename) )
+   const std::string text = vCard::Write(AdbEntryToVCard(data));
+
+   wxFile file;
+   if ( !file.Create(filename, true /* overwrite */) ||
+         file.Write(text.data(), text.size()) != text.size() ||
+            !file.Close() )
    {
       wxLogError(_("Failed to write vCard to the file '%s'."), filename);
 

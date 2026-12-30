@@ -113,7 +113,6 @@ static const struct
    { "AdbDeleteEntry",           gettext_noop("ask for confirmation before deleting the address book entries") },
    { "ConfirmAdbImporter",       gettext_noop("ask for confirmation before importing unrecognized address book files") },
    { "ModulesWarning",           gettext_noop("warning that module changes take effect only after restart") },
-   { "BbdbSaveDialog",           gettext_noop("ask for confirmation before saving address books in BBDB format") },
    { "FolderGroupHint",          gettext_noop("show explanation after creating a folder group") },
    { "SignatureTooLong",         gettext_noop("warn if signature is longer than netiquette recommends") },
    { "RememberPwd",              gettext_noop("propose to permanently remember passwords entered interactively") },

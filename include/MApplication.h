@@ -254,6 +254,29 @@ public:
 
    //@}
 
+   /// @name System suspend support
+   //@{
+
+   /// called by the main frame when the system is about to be suspended
+   void OnSystemSuspend() { m_isSystemSuspended = true; }
+
+   /// called by the main frame when the system resumes after suspend
+   void OnSystemResume();
+
+   /**
+     Returns false if the network is likely to be unavailable because the
+     system is suspended or has resumed too recently for the network to be
+     back.
+
+     This should be checked by the background tasks using the network, as
+     the timers can fire as soon as the system wakes up, even before the
+     resume notification is received, and the network is typically not
+     available yet then.
+    */
+   bool IsNetworkLikelyAvailable() const;
+
+   //@}
+
    /**
      @name IPC
 
@@ -561,6 +584,12 @@ protected:
 
    /// are we in away mode?
    bool m_isAway;
+
+   /// is the system suspended, see OnSystemSuspend()?
+   bool m_isSystemSuspended = false;
+
+   /// time of the last resume, see OnSystemResume(), 0 if none
+   time_t m_timeLastResume = 0;
 
    /// should we enter the away mode after some period of idleness?
    bool m_autoAwayOn;

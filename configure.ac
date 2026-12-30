@@ -135,9 +135,6 @@ M_OVERRIDES(experimental,experimental code,USE_EXPERIMENTAL,0,
 M_OVERRIDES(threads,multi-threading,USE_THREADS,0,
 --with-threads          multi-threaded version (DOES NOT WORK))
 
-M_OVERRIDES(palm,Palm Pilot support,USE_PISOCK,0,
---with-palm             include support for Palm Pilot)
-
 M_OVERRIDES(ccostype,c-client OS type,USE_CCOSTYPE,,
 --with-ccostype=xxx     use OS type xxx for c-client compilation)
 
@@ -1013,45 +1010,6 @@ lnp)	LIB_PAM="-lpam" ;;
 *)	LIB_PAM= ;;
 esac
 
-dnl this must come after we checked for wxGTK and network libraries
-dnl Check if we have the pi-sock library and headers for PalmOS support.
-MAKE_PISOCKLIB=
-case "$USE_PISOCK" in 
-1)
-    AC_CHECK_HEADER(pi-source.h,
-     AC_CHECK_LIB(pisock, main,
-      [ AC_DEFINE(USE_PISOCK)
-	MAKE_PISOCKLIB="PISOCK_LIB:=-lpisock"
-	AC_CHECK_LIB(pisock, pi_setmaxspeed,AC_DEFINE(HAVE_PI_SETMAXSPEED),
-	AC_MSG_WARN(Your pisock library is old - some functionality will be disabled.))
-	AC_CHECK_LIB(pisock, pi_accept_to,AC_DEFINE(HAVE_PI_ACCEPT_TO),
-	AC_MSG_WARN(Your pisock library is old - some functionality will be disabled.))
-      ],
-      AC_MSG_WARN(Cannot find pisock library - support for PalmOS disabled.)
-     ),
-     AC_MSG_WARN(Cannot find pisock headers - support for PalmOS disabled.)
-    )
-    ;;
-esac
-AC_SUBST(MAKE_PISOCKLIB)
-
-dnl Check if we have libmal source in lib/libmal
-MAKE_HAVE_LIBMAL=
-case "$MAKE_PISOCKLIB" in
-'') ;;
-*)
-	AC_MSG_CHECKING(for libmal in lib)
-	if test ! -d $srcdir/lib/libmal 
-	then	AC_MSG_RESULT(not found - no MAL synch for PalmOS)
-	elif test -f $srcdir/lib/libmal/Makefile.in \
-		-a "$SOURCEDIR" != "$BUILDDIR"
-	then	AC_MSG_RESULT(old-style libmal not supported in separate build tree)
-	else	AC_MSG_RESULT(found - MAL synch for PalmOS activated)
-		MAKE_HAVE_LIBMAL="HAVE_LIBMAL=yes"
-	fi
-esac
-AC_SUBST(MAKE_HAVE_LIBMAL)
-
 dnl --------------------------------------------------------------------------
 dnl check whether we use dspam
 dnl --------------------------------------------------------------------------
@@ -1198,8 +1156,15 @@ dnl	c-client
 CPPFLAGS="$CPPFLAGS -I$BUILDDIR/lib/imap/c-client"
 LIBS="$BUILDDIR/lib/imap/c-client/c-client.a $LIBS"
 dnl	compface
-CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/compface -I$SOURCEDIR/src/wx/vcard"
+CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/compface"
 LIBS="$BUILDDIR/lib/compface/libcompface.a $LIBS"
+dnl	SQLite, built from the amalgamated sources in lib/Makefile
+if test ! -f "$SOURCEDIR/lib/sqlite3/sqlite3.c"; then
+	AC_MSG_ERROR([SQLite sources not found in $SOURCEDIR/lib/sqlite3, please
+run "git submodule update --init lib/sqlite3".])
+fi
+CPPFLAGS="$CPPFLAGS -I$SOURCEDIR/lib/sqlite3"
+LIBS="$BUILDDIR/lib/libsqlite3.a $LIBS"
 
 dnl --------------------------------------------------------------------------
 dnl final settings, concatenation of args, etc
@@ -1239,14 +1204,6 @@ esac
 
 AC_SUBST(CFACE_CPPFLAGS)
 AC_SUBST(CFACE_CFLAGS)
-
-dnl libmal
-LIBMAL_CPPFLAGS="${CPPFLAGS}"
-LIBMAL_CFLAGS="${CFLAGS}"
-LIBMAL_CXXFLAGS="${CXXFLAGS}"
-AC_SUBST(LIBMAL_CPPFLAGS)
-AC_SUBST(LIBMAL_CFLAGS)
-AC_SUBST(LIBMAL_CXXFLAGS)
 
 dnl Only now can we add them, or otherwise some tests would have failed
 case "$GCC" in yes)
@@ -1386,13 +1343,6 @@ for dir in `cd $srcdir; find include lib extra src locale doc res -type d -print
 	    DIR="$DIR $dir"
     esac
 done
-# HACK for backward compatibility; clean it up when old libmal is dead
-case "$MAKE_HAVE_LIBMAL" in '') ;; *)
-	if test -f $srcdir/extra/src/libmal/Makefile.in
-	then	OUTPUT="$OUTPUT extra/src/libmal/Makefile"
-	else	COPY="$COPY extra/src/libmal/Makefile"
-	fi ;;
-esac
 
 AC_OUTPUT_COMMANDS(
 [

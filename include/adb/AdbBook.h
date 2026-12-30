@@ -15,6 +15,22 @@
 
 #include "adb/AdbEntry.h"    // the base class declaration
 
+#include <memory>
+#include <vector>
+
+class AdbLookupIndex;
+class wxSortedArrayString;
+
+// entry found by AdbBook::Lookup()
+struct AdbLookupResult
+{
+  // the entry, it must be DecRef()'d by the caller
+  AdbEntry *entry = nullptr;
+
+  // AdbLookup_XXX field constant indicating where did the entry match
+  int match = 0;
+};
+
 /**
   An address book contains entries and groups of entries. There are two sorts
   of address book: local and others. We assume that the entries of the local
@@ -59,9 +75,71 @@ public:
     // can we edit it?
   virtual bool IsReadOnly() const = 0;
 
+    // return a number changing whenever anything in the book changes or 0 if
+    // this is not supported: in the latter case lookups in this book can't
+    // use the index and are much slower
+  virtual unsigned long GetGeneration() const { return 0; }
+
+    // get the index used for fast lookups in this book, (re)creating it if
+    // necessary, or nullptr if the book doesn't support generations
+    //
+    // this is implemented in AdbManager.cpp and only used there
+  const AdbLookupIndex *GetLookupIndex();
+
+    // return true if the entries of this book support AdbEntry::AddFolder()
+    //
+    // if they do, autocollected addresses are stored in the book root and the
+    // folder in which they were collected is added to them, otherwise they
+    // are stored in the subgroups named after the folders
+  virtual bool SupportsFolders() const { return false; }
+
+    // return true if this book implements Lookup() and GetEntriesToIgnore(),
+    // in which case they are used instead of the lookup index
+  virtual bool HasLookup() const { return false; }
+
+    // look up the entries matching the given string (see AdbEntry::Matches()
+    // for the meaning of where and how parameters) in the group with the
+    // given path, using '/' as separator, or in the entire book if it's
+    // empty, and its subgroups
+    //
+    // the entries with AdbField_ExpandPriority of -1 must not be returned
+    // and all the results must be in the same order as a recursive search of
+    // the group would find them, i.e. entries in the subgroups first, in the
+    // order of GetGroupNames(), followed by the entries of the group itself,
+    // in the order of GetEntryNames()
+    //
+    // if groups is non-null, it is filled with all the groups under the given
+    // path whose names start with the given string (case-insensitively),
+    // also in the same order as a recursive search would find them: notice
+    // that the book itself is not included in it and that the caller must
+    // DecRef() the groups
+    //
+    // this is only called if HasLookup() returns true
+  virtual void Lookup(const String& /* what */,
+                      int /* where */,
+                      int /* how */,
+                      const String& /* path */,
+                      std::vector<AdbLookupResult>& /* results */,
+                      std::vector<AdbEntryGroup *> * /* groups */) { }
+
+    // add the descriptions (see AdbEntry::GetDescription()) of all entries
+    // with AdbField_ExpandPriority of -1, which are never used for expansion
+    //
+    // this is only called if HasLookup() returns true
+  virtual void GetEntriesToIgnore(wxSortedArrayString& /* descs */) { }
+
   // operations
     // flush changes to the persistent storage
   virtual bool Flush() { return true; }
+
+protected:
+  // both ctor and dtor are defined out of line because the index type is
+  // only declared here
+  AdbBook();
+  virtual ~AdbBook();
+
+private:
+  std::unique_ptr<AdbLookupIndex> m_lookupIndex;
 };
 
 #endif  //_ADBBOOK_H

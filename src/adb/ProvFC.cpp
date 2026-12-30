@@ -76,6 +76,79 @@
 // private classes (FC prefix stands for wxFileConfig)
 // ----------------------------------------------------------------------------
 
+// wxFileConfig keeping track of whether it was modified
+class FCConfig : public wxFileConfig
+{
+public:
+  explicit FCConfig(const String& filename)
+    : wxFileConfig(wxString(), wxString(), filename)
+  {
+    // the ADB files contain arbitrary data, don't try to expand env vars in
+    // them
+    SetExpandEnvVars(false);
+  }
+
+  // return the number incremented whenever anything is changed
+  unsigned long GetGeneration() const { return m_generation; }
+
+  bool RenameEntry(const wxString& oldName, const wxString& newName) override
+  {
+    OnChange();
+    return wxFileConfig::RenameEntry(oldName, newName);
+  }
+
+  bool RenameGroup(const wxString& oldName, const wxString& newName) override
+  {
+    OnChange();
+    return wxFileConfig::RenameGroup(oldName, newName);
+  }
+
+  bool DeleteEntry(const wxString& key, bool bGroupIfEmptyAlso = true) override
+  {
+    OnChange();
+    return wxFileConfig::DeleteEntry(key, bGroupIfEmptyAlso);
+  }
+
+  bool DeleteGroup(const wxString& key) override
+  {
+    OnChange();
+    return wxFileConfig::DeleteGroup(key);
+  }
+
+  bool DeleteAll() override
+  {
+    OnChange();
+    return wxFileConfig::DeleteAll();
+  }
+
+protected:
+  bool DoWriteString(const wxString& key, const wxString& value) override
+  {
+    OnChange();
+    return wxFileConfig::DoWriteString(key, value);
+  }
+
+  bool DoWriteLong(const wxString& key, long value) override
+  {
+    OnChange();
+    return wxFileConfig::DoWriteLong(key, value);
+  }
+
+#if wxUSE_BASE64
+  bool DoWriteBinary(const wxString& key, const wxMemoryBuffer& buf) override
+  {
+    OnChange();
+    return wxFileConfig::DoWriteBinary(key, buf);
+  }
+#endif // wxUSE_BASE64
+
+private:
+  void OnChange() { m_generation++; }
+
+  // start with 1 because 0 means that generations are not supported
+  unsigned long m_generation = 1;
+};
+
 // fwd decl
 class FCEntry;
 class FCEntryGroup;
@@ -265,6 +338,9 @@ public:
 
   bool Flush() override;
 
+  unsigned long GetGeneration() const override
+    { return m_pConfig->GetGeneration(); }
+
   MOBJECT_DEBUG(FCBook)
 
 private:
@@ -272,7 +348,7 @@ private:
 
   wxString m_strFile,       // our (full) config file name
            m_strFileName;   // name only (without path and extension)
-  wxFileConfig *m_pConfig;  // our config object (on our file)
+  FCConfig *m_pConfig;      // our config object (on our file)
 
   FCEntryGroup *m_pRootGroup; // the ADB_Entries group
 
@@ -298,7 +374,7 @@ public:
   DECLARE_ADB_PROVIDER(FCDataProvider);
 };
 
-IMPLEMENT_ADB_PROVIDER(FCDataProvider, true, "Native format", Name_File);
+IMPLEMENT_ADB_PROVIDER(FCDataProvider, true, "Old format (.adb files)", Name_File);
 
 // ============================================================================
 // implementation
@@ -443,13 +519,16 @@ bool FCEntry::Save()
   wxASSERT( AdbField_NickName == 0 );    // nickname must be always the first one
 
   // optimize a bit: remove all trailing empty fields
+  //
+  // notice that we must use GetFieldInternal() here and below to avoid saving
+  // the values synthesized by GetField() for empty first and family names
   wxString strField;
-  while ( strField.empty() )
+  for ( ; nFieldMax > 1; nFieldMax-- ) // field 0 is the name, not saved here
   {
-      GetField(--nFieldMax, &strField);
+      GetFieldInternal(nFieldMax - 1, &strField);
+      if ( !strField.empty() )
+        break;
   }
-
-  nFieldMax++; // compensate for the last '--'
 
   if ( nFieldMax <= AdbField_OtherEMails && m_bEMailDirty ) {
      // otherwise we wouldn't save the emails at all even though we should
@@ -477,7 +556,7 @@ bool FCEntry::Save()
       }
     }
     else {
-      GetField(nField, &strField);
+      GetFieldInternal(nField, &strField);
     }
 
     // escape special characters
@@ -691,12 +770,7 @@ FCBook::FCBook(const String& filename)
   m_strFileName = fileBaseName.empty() ? file : fileBaseName;
 
   // we must load the file here because we need the ADB's name and description
-  m_pConfig = new wxFileConfig(wxGetEmptyString(), wxGetEmptyString(),
-                               m_strFile);
-
-  // the ADB files contain arbitrary data, don't try to expand env vars in
-  // them
-  m_pConfig->SetExpandEnvVars(false);
+  m_pConfig = new FCConfig(m_strFile);
 
   // create the root group
   m_pRootGroup = new FCEntryGroup(m_pConfig);

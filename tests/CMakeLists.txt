@@ -6,9 +6,22 @@
 
 add_executable(mtests
   main.cpp
+  AdbMessageTest.cpp
+  AdbMigrateTest.cpp
+  AdbSQLiteStoreTest.cpp
+  AdbSyncTest.cpp
+  AdbVCardTest.cpp
   CClientStubs.cpp
   MimeDecodeTest.cpp
+  VCardTest.cpp
 
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbEntryMetadata.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbMessage.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbMigrate.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbSQLiteStore.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbSync.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/AdbVCard.cpp
+  ${CMAKE_SOURCE_DIR}/src/adb/VCard.cpp
   ${CMAKE_SOURCE_DIR}/src/classes/MObject.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/MimeDecode.cpp
 )
@@ -23,6 +36,7 @@ target_link_libraries(mtests
   PRIVATE
     Catch2::Catch2
     mahogany_imap
+    mahogany_sqlite3
     ${wxWidgets_LIBRARIES}
 )
 

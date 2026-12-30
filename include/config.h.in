@@ -34,15 +34,6 @@
 /** Define if you have strsep() function */
 #undef HAVE_STRSEP
 
-/** Do we have the pisock library and headers? */
-#undef USE_PISOCK
-
-/** Do we have a pisock library with setmaxspeed? */
-#undef HAVE_PI_SETMAXSPEED
-
-/** Do we have a pisock library with pi_accept_to? */
-#undef HAVE_PI_ACCEPT_TO
-
 /** Do we need to redefine logical operator names for c-client? */
 #undef M_LOGICAL_OP_NAMES
 

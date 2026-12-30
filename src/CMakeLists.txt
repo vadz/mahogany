@@ -112,12 +112,20 @@ target_sources(mahogany PRIVATE
   # Address book
   adb/AdbDialogs.cpp
   adb/AdbEntry.cpp
+  adb/AdbEntryMetadata.cpp
   adb/AdbExport.cpp
   adb/AdbFrame.cpp
   adb/AdbImport.cpp
   adb/AdbManager.cpp
+  adb/AdbMessage.cpp
+  adb/AdbMigrate.cpp
+  adb/AdbMigrateBooks.cpp
   adb/AdbModule.cpp
   adb/AdbProvider.cpp
+  adb/AdbSQLiteStore.cpp
+  adb/AdbSync.cpp
+  adb/AdbSyncMail.cpp
+  adb/AdbVCard.cpp
   adb/Collect.cpp
   adb/ExportText.cpp
   adb/ExportVCard.cpp
@@ -126,8 +134,9 @@ target_sources(mahogany PRIVATE
   adb/ImportText.cpp
   adb/ImportVCard.cpp
   adb/ImportXFMail.cpp
-  adb/ProvDummy.cpp
   adb/ProvFC.cpp
+  adb/ProvSQLite.cpp
+  adb/VCard.cpp
 
   # Modules
   modules/BareBonesEditor.cpp
@@ -161,9 +170,7 @@ target_sources(mahogany PRIVATE
   util/upgrade.cpp
 
   # wxWidgets extensions
-  wx/common/vcard.cpp
   wx/generic/persctrl.cpp
-  wx/generic/vcarddlg.cpp
 )
 
 # Some files are only compiled under Unix because they're useless under
@@ -171,10 +178,6 @@ target_sources(mahogany PRIVATE
 if(UNIX)
   target_sources(mahogany PRIVATE
     adb/ImportMailrc.cpp
-    adb/ProvBbdb.cpp
-    adb/ProvLine.cpp
-    adb/ProvPalm.cpp
-    adb/ProvPasswd.cpp
 
     modules/XFMailImport.cpp
   )
@@ -420,9 +423,7 @@ if(MSVC)
 
   # Except for some files that don't include Mpch.h
   set_source_files_properties(
-    wx/common/vcard.cpp
     wx/generic/persctrl.cpp
-    wx/generic/vcarddlg.cpp
     PROPERTIES
       SKIP_PRECOMPILE_HEADERS ON
   )
@@ -449,7 +450,7 @@ endif()
 target_link_libraries(mahogany PRIVATE
   mahogany_imap
   mahogany_compface
-  mahogany_versit
+  mahogany_sqlite3
   ${wxWidgets_LIBRARIES}
   ${PLATFORM_LIBS}
 )

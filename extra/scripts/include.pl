@@ -16,12 +16,12 @@ $compiler =
 ." -DDEBUG_main -I/usr/lib/wx/include/gtkd-2.4 -D__WXDEBUG__ -D__WXGTK__"
 ." -D_FILE_OFFSET_BITS=64 -D_LARGE_FILES -I$base/extra/include"
 ." -I$build/extra/src/c-client -I$base/extra/src/compface"
-." -I$base/src/wx/vcard -fno-exceptions -fno-rtti -fno-operator-names"
+." -fno-exceptions -fno-rtti -fno-operator-names"
 ." -O0 -Wall -x c++ -Werror";
 @includepath = ("$build/include", "$base/include",
    "/usr/lib/wx/include/gtkd-2.4", "$base/extra/include",
    "$build/extra/src/c-client", "$base/extra/src/compface",
-   "$base/src/wx/vcard", "/usr/include", "/usr/include/linux");
+   "/usr/include", "/usr/include/linux");
 
 @precompiled = FindIncludes("include/Mpch.h");
 $precompiled{$_} = 1 foreach (@precompiled);

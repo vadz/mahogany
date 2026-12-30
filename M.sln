@@ -11,8 +11,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "dspam", "lib\dspam\dspam.vc
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "config", "Mconfig.vcxproj", "{86C1D2C7-C961-4017-88E8-63D0BCCBD0D5}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "versit", "src\wx\vcard\versit.vcxproj", "{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug DLL|Win32 = Debug DLL|Win32
@@ -105,22 +103,6 @@ Global
 		{86C1D2C7-C961-4017-88E8-63D0BCCBD0D5}.Release|Win32.Build.0 = Release|Win32
 		{86C1D2C7-C961-4017-88E8-63D0BCCBD0D5}.Release|x64.ActiveCfg = Release|x64
 		{86C1D2C7-C961-4017-88E8-63D0BCCBD0D5}.Release|x64.Build.0 = Release|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug DLL|Win32.ActiveCfg = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug DLL|Win32.Build.0 = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug DLL|x64.ActiveCfg = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug DLL|x64.Build.0 = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug|Win32.ActiveCfg = Debug|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug|Win32.Build.0 = Debug|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug|x64.ActiveCfg = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Debug|x64.Build.0 = Debug|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release DLL|Win32.ActiveCfg = Release|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release DLL|Win32.Build.0 = Release|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release DLL|x64.ActiveCfg = Release|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release DLL|x64.Build.0 = Release|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release|Win32.ActiveCfg = Release|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release|Win32.Build.0 = Release|Win32
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release|x64.ActiveCfg = Release|x64
-		{E46C11C7-5924-4F7C-B82E-5BEB8856A8BC}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

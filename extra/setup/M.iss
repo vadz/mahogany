@@ -58,7 +58,6 @@ Name: "i18n"; Description: "Translations to other languages"; Types: full
 
 ; --- EXEs and DLLs
 Source: "Release\M.exe"; DestDir: "{app}";
-Source: "src\wx\vcard\Release\versit.dll"; DestDir: "{app}"
 
 Source: "{#env SystemRoot}\system32\msvcp100.dll"; DestDir: "{app}"
 Source: "{#env SystemRoot}\system32\msvcr100.dll"; DestDir: "{app}"

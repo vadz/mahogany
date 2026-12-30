@@ -99,9 +99,6 @@ extern const MPersMsgBox *M_MSGBOX_WARN_RESTART_OPT;
    // define this to allow using MTA (typically only for Unix)
    #define USE_SENDMAIL
 
-   // BBDB support only makes sense for Unix
-   #define USE_BBDB
-
    // do we need the OpenSSL libs?
    #ifdef USE_SSL
       #define USE_OPENSSL
@@ -511,22 +508,16 @@ enum ConfigFields
    ConfigField_AutoCollectSenderOnly,
    ConfigField_AutoCollectNameless,
    ConfigField_AutoCollectOutgoing,
+   ConfigField_AutoCollectIgnoreGenerated,
+   ConfigField_AutoCollectIgnoreHelp,
+   ConfigField_AutoCollectIgnore,
    ConfigField_WhiteListHelp,
    ConfigField_WhiteList,
    ConfigField_NeverSendToAddressesHelp,
    ConfigField_NeverSendToAddresses,
    ConfigField_EquivAddressesHelp,
    ConfigField_EquivAddresses,
-#ifdef USE_BBDB
-   ConfigField_Bbdb_HelpText,
-   ConfigField_Bbdb_IgnoreAnonymous,
-   ConfigField_Bbdb_GenerateUnique,
-   ConfigField_Bbdb_AnonymousName,
-   ConfigField_Bbdb_SaveOnExit,
-   ConfigField_AdbLast = ConfigField_Bbdb_SaveOnExit,
-#else // !USE_BBDB
    ConfigField_AdbLast = ConfigField_EquivAddresses,
-#endif // USE_BBDB/!USE_BBDB
 
    // helper programs
    ConfigField_HelpersFirst = ConfigField_AdbLast,
@@ -623,13 +614,16 @@ enum ConfigFields
    ConfigField_RSFolderGroup,
    ConfigField_SyncStore,
    ConfigField_SyncRetrieve,
+   ConfigField_AdbSyncHelp,
+   ConfigField_AdbSyncFolder,
+   ConfigField_AdbSyncInterval,
 #ifdef OS_WIN
    ConfigField_SyncSeparator,
    ConfigField_SyncConfigFileHelp,
    ConfigField_SyncConfigFile,
    ConfigField_SyncLast = ConfigField_SyncConfigFile,
 #else // !OS_WIN
-   ConfigField_SyncLast = ConfigField_SyncRetrieve,
+   ConfigField_SyncLast = ConfigField_AdbSyncInterval,
 #endif // OS_WIN/!OS_WIN
 
    // the end
@@ -1756,6 +1750,15 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
    { gettext_noop("Autocollect only &senders' addresses"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Ignore addresses without &names"), Field_Bool, ConfigField_AutoCollectIncoming},
    { gettext_noop("Collect addresses in &outgoing mail"), Field_Bool, -1 },
+   { gettext_noop("Ignore a&utomatically generated addresses"), Field_Bool, -1 },
+   { gettext_noop("\nAddresses matching any of the entries below are never "
+                  "autocollected. The entries may be either full\n"
+                  "addresses or just domain names and may contain '*' and "
+                  "'?' wildcards which never match '@',\n"
+                  "e.g. \"*noreply*@*\" ignores all addresses with "
+                  "\"noreply\" before '@'. Case is ignored."),
+                                                    Field_Message, -1 },
+   { gettext_noop("Addresses to never &collect"),   Field_List, -1 },
 
    { gettext_noop("\nWhite list is the list of addresses which always pass "
                   "through the built-in spam filter."),
@@ -1776,17 +1779,6 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
                   "home one to\n"
                   "avoid sending replies to both addresses at once."),           Field_Message | Field_AppWide, -1 },
    { gettext_noop("E&quivalent addresses"),        Field_List | Field_AppWide, -1 },
-
-#ifdef USE_BBDB
-   { gettext_noop("The following settings configure the support of the Big Brother\n"
-                  "addressbook (BBDB) format. This is supported only for compatibility\n"
-                  "with other software (emacs). The normal addressbook is unaffected by\n"
-                  "these settings."), Field_Message, -1},
-   { gettext_noop("&Ignore entries without names"), Field_Bool, -1 },
-   { gettext_noop("&Generate unique aliases"),      Field_Bool, -1 },
-   { gettext_noop("&Name for nameless entries"),    Field_Text, ConfigField_Bbdb_GenerateUnique },
-   { gettext_noop("&Save on exit"),                 Field_Radio, -1 },
-#endif // USE_BBDB
 
    // helper programs
    { gettext_noop("The specification of the helper programs below can include the special\n"
@@ -1919,6 +1911,20 @@ const wxOptionsPage::FieldInfo wxOptionsPageStandard::ms_aFields[] =
    { gettext_noop("Folder group to synchronise"), Field_Folder|Field_Global, ConfigField_RSFolders },
    { gettext_noop("&Store settings..."), Field_SubDlg | Field_Global, ConfigField_RSynchronise },
    { gettext_noop("&Retrieve settings..."), Field_SubDlg | Field_Global, ConfigField_RSynchronise },
+   { gettext_noop("\nAddress books can be synchronized with an IMAP server\n"
+                  "to use them on several machines. Each book is stored\n"
+                  "in its own subfolder of the IMAP folder below, named\n"
+                  "after the book and created if necessary. Leave it\n"
+                  "empty to not synchronize the address books.\n"
+                  "\n"
+                  "The books are synchronized automatically at the\n"
+                  "interval below, local changes are sent to the server\n"
+                  "within a minute and when exiting. Set the interval\n"
+                  "to 0 to only synchronize them manually from the\n"
+                  "address book editor."),
+                  Field_Message, -1 },
+   { gettext_noop("&Folder for address books"), Field_Folder | Field_Global | Field_AppWide, -1 },
+   { gettext_noop("Synchronization &interval in minutes"), Field_Number | Field_Global | Field_AppWide, ConfigField_AdbSyncFolder },
 #ifdef OS_WIN
    { "\n\n",      Field_Message, -1 },
    { gettext_noop("If a non empty filename is specified here, Mahogany uses\n"
@@ -2302,19 +2308,15 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_AUTOCOLLECT_SENDER),
    CONFIG_ENTRY(MP_AUTOCOLLECT_NAMED),
    CONFIG_ENTRY(MP_AUTOCOLLECT_OUTGOING),
+   CONFIG_ENTRY(MP_AUTOCOLLECT_IGNORE_GENERATED),
+   CONFIG_NONE(),
+   CONFIG_ENTRY(MP_AUTOCOLLECT_IGNORE),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_WHITE_LIST),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_NEVER_SEND_TO_ADDRESSES),
    CONFIG_NONE(),
    CONFIG_ENTRY(MP_EQUIV_ADDRESSES),
-#ifdef USE_BBDB
-   CONFIG_NONE(),
-   CONFIG_ENTRY(MP_BBDB_IGNOREANONYMOUS),
-   CONFIG_ENTRY(MP_BBDB_GENERATEUNIQUENAMES),
-   CONFIG_ENTRY(MP_BBDB_ANONYMOUS),
-   CONFIG_ENTRY(MP_BBDB_SAVEONEXIT),
-#endif // USE_BBDB
 
    // helper programs
    CONFIG_NONE(),
@@ -2401,6 +2403,9 @@ const ConfigValueDefault wxOptionsPageStandard::ms_aConfigDefaults[] =
    CONFIG_ENTRY(MP_SYNC_FOLDERGROUP),
    CONFIG_NONE(),
    CONFIG_NONE(),
+   CONFIG_NONE(),
+   CONFIG_ENTRY(MP_ADB_SYNC_FOLDER),
+   CONFIG_ENTRY(MP_ADB_SYNC_INTERVAL),
 #ifdef OS_WIN
    CONFIG_NONE(), // separator
    CONFIG_NONE(), // help for config file setting
@@ -4286,12 +4291,19 @@ wxOptionsPageAdb::wxOptionsPageAdb(MBookCtrl *parent,
    lboxDataNeverSendToList->m_lboxDlgPers = _T("LastNeverSendToList");
    lboxDataNeverSendToList->m_next = lboxDataWhiteList;
 
+   LboxData *lboxDataAutoCollectIgnore = new LboxData;
+   lboxDataAutoCollectIgnore->m_idListbox = ConfigField_AutoCollectIgnore;
+   lboxDataAutoCollectIgnore->m_lboxDlgTitle = _("Addresses to never collect");
+   lboxDataAutoCollectIgnore->m_lboxDlgPrompt = _("Address or domain");
+   lboxDataAutoCollectIgnore->m_lboxDlgPers = _T("LastAutoCollectIgnoreList");
+   lboxDataAutoCollectIgnore->m_next = lboxDataNeverSendToList;
+
    LboxData *lboxDataEquivList = new LboxData;
    lboxDataEquivList->m_idListbox = ConfigField_EquivAddresses;
    lboxDataEquivList->m_lboxDlgTitle = _("Equivalent addresses");
    lboxDataEquivList->m_lboxDlgPrompt = _("Pair of equivalent addresses");
    lboxDataEquivList->m_lboxDlgPers = _T("LastEquivList");
-   lboxDataEquivList->m_next = lboxDataNeverSendToList;
+   lboxDataEquivList->m_next = lboxDataAutoCollectIgnore;
 
    m_lboxData = lboxDataEquivList;
 }

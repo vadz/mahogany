@@ -284,9 +284,6 @@ struct InstallWizardData
    bool   useOutbox;
    bool   useTrash;
    int    folderType;
-#ifdef USE_PISOCK
-   bool   usePalmOs;
-#endif
 #ifdef USE_PYTHON
    bool   usePython;
 #endif
@@ -509,9 +506,6 @@ public:
 #ifdef USE_DIALUP
          m_UseDialUpCheckbox->SetValue(gs_installWizardData.useDialUp != 0);
 #endif // USE_DIALUP
-#ifdef USE_PISOCK
-         m_UsePalmOsCheckbox->SetValue(gs_installWizardData.usePalmOs != 0);
-#endif // USE_PISOCK
          m_UseOutboxCheckbox->SetValue(gs_installWizardData.useOutbox != 0);
          m_TrashCheckbox->SetValue(gs_installWizardData.useTrash != 0);
 #ifdef USE_INBOX
@@ -527,9 +521,6 @@ public:
 #ifdef USE_PYTHON
          gs_installWizardData.usePython  = m_UsePythonCheckbox->GetValue();
 #endif // USE_PYTHON
-#ifdef USE_PISOCK
-         gs_installWizardData.usePalmOs  = m_UsePalmOsCheckbox->GetValue();
-#endif // USE_PISOCK
 #ifdef USE_DIALUP
          gs_installWizardData.useDialUp  = m_UseDialUpCheckbox->GetValue();
 #endif // USE_DIALUP
@@ -551,9 +542,6 @@ private:
 #ifdef USE_INBOX
              , *m_CollectCheckbox
 #endif // USE_INBOX
-#ifdef USE_PISOCK
-             , *m_UsePalmOsCheckbox
-#endif
 #ifdef USE_PYTHON
              , *m_UsePythonCheckbox
 #endif
@@ -1270,9 +1258,6 @@ InstallWizardOperationsPage::InstallWizardOperationsPage(wxWizard *wizard)
 #ifdef USE_DIALUP
       Label_UseDialUp,
 #endif // USE_DIALUP
-#ifdef USE_PISOCK
-      Label_UsePalmOS,
-#endif // USE_PISOCK
       Label_MbxFormat,
 #ifdef USE_PYTHON
       Label_UsePython,
@@ -1289,9 +1274,6 @@ InstallWizardOperationsPage::InstallWizardOperationsPage(wxWizard *wizard)
 #ifdef USE_DIALUP
    labels.Add(_("&Use dial-up network:"));
 #endif // USE_DIALUP
-#ifdef USE_PISOCK
-   labels.Add(_("&Load PalmOS support:"));
-#endif // USE_PISOCK
    labels.Add(_("Default &mailbox format"));
 #ifdef USE_PYTHON
    labels.Add(_("Enable &Python:"));
@@ -1352,19 +1334,6 @@ InstallWizardOperationsPage::InstallWizardOperationsPage(wxWizard *wizard)
                                                widthMax, text4);
    last = m_UseDialUpCheckbox;
 #endif // USE_DIALUP
-
-#ifdef USE_PISOCK
-   wxStaticText *text5 = panel->CreateMessage(
-      _(
-         "\n"
-         "Do you have a PalmOS based handheld computer?\n"
-         "Mahogany has special support build in to connect\n"
-         "to these."
-         ), last);
-   m_UsePalmOsCheckbox = panel->CreateCheckBox(labels[Label_UsePalmOS],
-                                               widthMax, text5);
-   last = m_UsePalmOsCheckbox;
-#endif // USE_PISOCK
 
    wxString tmp;
    tmp << labels[Label_MbxFormat]
@@ -1575,9 +1544,6 @@ bool RunInstallWizard(
 #ifdef USE_PYTHON
    gs_installWizardData.usePython = READ_APPCONFIG_BOOL(MP_USEPYTHON);
 #endif
-#ifdef USE_PISOCK
-   gs_installWizardData.usePalmOs = true;
-#endif
    gs_installWizardData.sendTestMsg = true;
 
    gs_installWizardData.pop  = READ_APPCONFIG_TEXT(MP_POPHOST);
@@ -1645,10 +1611,6 @@ bool RunInstallWizard(
    {
       // load all modules by default:
       wxString modules = _T("Filters");
-#ifdef USE_PISOCK
-      if(gs_installWizardData.usePalmOs)
-         modules += _T(":PalmOS");
-#endif // USE_PISOCK
 
       profile->writeEntry(MP_MODULES, modules);
    }
@@ -1663,9 +1625,6 @@ bool RunInstallWizard(
 #if USE_PYTHON
       gs_installWizardData.usePython = false;
 #endif // USE_PYTHON
-#if USE_PISOCK
-      gs_installWizardData.usePalmOs = false;
-#endif // USE_PISOCK
 #ifdef USE_INBOX
       gs_installWizardData.collectAllMail = false;
 #endif // USE_INBOX
@@ -1839,44 +1798,6 @@ void CompleteConfiguration()
 #ifdef USE_PYTHON
    profile->writeEntry(MP_USEPYTHON, gs_installWizardData.usePython);
 #endif
-
-#ifdef USE_PISOCK
-   // PalmOS-box
-   if(gs_installWizardData.usePalmOs)
-   {
-      Profile_obj pp(Profile::CreateModuleProfile("PalmOS"));
-      pp->writeEntry("PalmBox", "PalmBox");
-      pp->DecRef();
-
-      MFolder_obj folderPalm(MFolder::Create("PalmBox", MF_FILE));
-
-      if( !folderPalm )
-      {
-         wxLogError(_("Could not create PalmOS mailbox."));
-      }
-      else
-      {
-         folderPalm->SetPath("PalmBox");
-         folderPalm->SetComment
-                     (
-                        _("This folder and its configuration settings\n"
-                          "are used to synchronise with your PalmOS\n"
-                          "based handheld computer."
-                          )
-                     );
-
-         folderPalm->SetIcon(wxFolderTree::iconPalmPilot);
-
-         MDialog_Message(_(
-            "Set up the `PalmBox' mailbox used to synchronise\n"
-            "e-mail with your handheld computer.\n"
-            "Please use the Plugin-menu to configure\n"
-            "the PalmOS support."));
-      }
-
-      // the rest is done in Update()
-   }
-#endif // USE_PISOCK
 
    // setup the standard servers too
    SetupServers();

@@ -23,6 +23,7 @@
 #endif // USE_PCH
 
 #include "adb/AdbDataProvider.h"
+#include "adb/ProvSQLite.h"
 
 // ============================================================================
 // implementation
@@ -56,7 +57,7 @@ AdbDataProvider::AdbProviderInfo::AdbProviderInfo(const char *name,
 
 AdbDataProvider *AdbDataProvider::GetNativeProvider()
 {
-   AdbDataProvider *provider = GetProviderByName(_T("FCDataProvider"));
+   AdbDataProvider *provider = GetProviderByName(SQLITE_ADB_PROVIDER_NAME);
 
    ASSERT_MSG( provider, _T("native ADB data provider not linked in??") );
 

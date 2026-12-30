@@ -86,12 +86,9 @@ description of various projects in the solution:
 * M - the main Mahogany project
 * imap - the mail routines support library
 * compface - the library for X-Face handling
-* versit - vCard library
 * dspam - the spam filtering library
 
-   Just build everything. Before running M.exe, copy the file versit.dll
-produced when building versit project into the root Mahogany directory (or
-elsewhere in your PATH).
+   Just build everything.
 
    If you encounter any problems with Mahogany (e.g. crashes...), please build
 the debug configuration and run it under debugger, this often provides valuable

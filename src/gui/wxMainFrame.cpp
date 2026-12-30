@@ -1387,6 +1387,8 @@ wxMainFrame::OnCommandEvent(wxCommandEvent &event)
 
 void wxMainFrame::OnPowerSuspended(wxPowerEvent& WXUNUSED(event))
 {
+   mApplication->OnSystemSuspend();
+
    ASSERT_MSG( m_foldersToResume.empty(), "didn't resume from last suspend?" );
 
    MFPool::Cookie cookie;
@@ -1429,6 +1431,8 @@ void wxMainFrame::OnPowerSuspended(wxPowerEvent& WXUNUSED(event))
 
 void wxMainFrame::OnPowerResume(wxPowerEvent& WXUNUSED(event))
 {
+   mApplication->OnSystemResume();
+
    if ( m_foldersToResume.empty() )
       return;
 

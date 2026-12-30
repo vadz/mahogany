@@ -9,6 +9,9 @@
 Release 0.68 'Cynthia' September xx, 2010
 -----------------------------------------
 
+2026-12-18 VZ: Implement new address book storage and server synchronization.
+2026-12-09 VZ: Add option for limiting addresses autocollection.
+2026-10-30 VZ: Add webview-based message viewer.
 2020-11-14 VZ: Add option for addresses not to reply to automatically.
 2015-08-28 NB: Removed "Browser is Netscape" and "Open in new window" and
                   added "Open in another browser" instead

@@ -105,8 +105,6 @@ tb_modules	BITMAP	"tb_modules.bmp"
 // ADB tree ctrl image list (16x16) bitmaps
 adb_address	BITMAP "address.bmp"
 adb_book	BITMAP "book.bmp"
-adb_bbdb	BITMAP "adb_bbdb.bmp"
-adb_palmos	BITMAP "adb_palmos.bmp"
 adb_library	BITMAP "library.bmp"
 adb_closed	BITMAP "closed.bmp"
 adb_opened	BITMAP "opened.bmp"

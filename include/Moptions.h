@@ -132,10 +132,6 @@ extern const MOption MP_PRINT_TOPMARGIN_Y;
 extern const MOption MP_PRINT_BOTTOMMARGIN_X;
 extern const MOption MP_PRINT_BOTTOMMARGIN_Y;
 extern const MOption MP_PRINT_PREVIEWZOOM;
-extern const MOption MP_BBDB_GENERATEUNIQUENAMES;
-extern const MOption MP_BBDB_IGNOREANONYMOUS;
-extern const MOption MP_BBDB_ANONYMOUS;
-extern const MOption MP_BBDB_SAVEONEXIT;
 extern const MOption MP_PERSONALNAME;
 extern const MOption MP_ORGANIZATION;
 extern const MOption MP_CURRENT_IDENTITY;
@@ -384,9 +380,15 @@ extern const MOption MP_AUTOCOLLECT_ADB;
 extern const MOption MP_AUTOCOLLECT_NAMED;
 extern const MOption MP_AUTOCOLLECT_SENDER;
 extern const MOption MP_AUTOCOLLECT_OUTGOING;
+extern const MOption MP_AUTOCOLLECT_IGNORE;
+extern const MOption MP_AUTOCOLLECT_IGNORE_GENERATED;
 extern const MOption MP_INCFAX_SUPPORT;
 extern const MOption MP_INCFAX_DOMAINS;
 extern const MOption MP_ADB_SUBSTRINGEXPANSION;
+extern const MOption MP_ADB_SYNC_FOLDER;
+extern const MOption MP_ADB_SYNC_INTERVAL;
+extern const MOption MP_ADB_SYNC_IGNORED_BOOKS;
+extern const MOption MP_ADB_IMPORT_OFFERED;
 extern const MOption MP_FVIEW_FROM_REPLACE;
 extern const MOption MP_FROM_REPLACE_ADDRESSES;
 extern const MOption MP_MAX_MESSAGE_SIZE;
@@ -682,17 +684,6 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define MP_PRINT_BOTTOMMARGIN_Y_NAME   "PrintMarginBottom"
 /// zoom level in print preview
 #define MP_PRINT_PREVIEWZOOM_NAME   "PrintPreviewZoom"
-//@}
-/**@name for BBDB address book support */
-//@{
-/// generate unique names
-#define   MP_BBDB_GENERATEUNIQUENAMES_NAME   "BbdbGenerateUniqueNames"
-/// ignore entries without names
-#define   MP_BBDB_IGNOREANONYMOUS_NAME      "BbdbIgnoreAnonymous"
-/// name for anonymous entries, when neither first nor family name are set
-#define   MP_BBDB_ANONYMOUS_NAME         "BbdbAnonymousName"
-/// save on exit, 0=no, 1=ask, 2=always
-#define   MP_BBDB_SAVEONEXIT_NAME  "BbdbSaveOnExit"
 //@}
 /**@name For Profiles: */
 //@{
@@ -1172,6 +1163,10 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define   MP_AUTOCOLLECT_OUTGOING_NAME     "AutoCollectOutgoing"
 /// Autocollect entries with names only?
 #define   MP_AUTOCOLLECT_NAMED_NAME "AutoCollectNamed"
+/// Addresses never to autocollect
+#define   MP_AUTOCOLLECT_IGNORE_NAME "AutoCollectIgnore"
+/// Don't autocollect addresses which seem to be automatically generated?
+#define   MP_AUTOCOLLECT_IGNORE_GENERATED_NAME "AutoCollectIgnoreGenerated"
 /// support efax style incoming faxes
 #define MP_INCFAX_SUPPORT_NAME      "IncomingFaxSupport"
 /// domains from which to support faxes, semicolon delimited
@@ -1183,6 +1178,14 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 
 /// Use substrings in address expansion?
 #define   MP_ADB_SUBSTRINGEXPANSION_NAME   "ExpandWithSubstring"
+/// Parent folder of the folders used for synchronizing the address books
+#define   MP_ADB_SYNC_FOLDER_NAME   "AdbSyncFolder"
+/// Interval of automatic address books synchronization in minutes, 0 if none
+#define   MP_ADB_SYNC_INTERVAL_NAME   "AdbSyncInterval"
+/// Books found on the server which the user didn't want to add locally
+#define   MP_ADB_SYNC_IGNORED_BOOKS_NAME   "AdbSyncIgnoredBooks"
+/// Was importing the old address books already offered at startup?
+#define   MP_ADB_IMPORT_OFFERED_NAME   "AdbImportOffered"
 
 /** @name maximal amounts of data to retrieve from remote servers */
 //@{
@@ -1544,17 +1547,6 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 #define MP_PRINT_BOTTOMMARGIN_Y_DEFVAL 0L
 /// zoom level in print preview
 #define MP_PRINT_PREVIEWZOOM_DEFVAL   100L
-//@}
-/**@name for BBDB address book support */
-//@{
-/// generate unique names
-#define   MP_BBDB_GENERATEUNIQUENAMES_DEFVAL   0L
-/// ignore entries without names
-#define   MP_BBDB_IGNOREANONYMOUS_DEFVAL      0L
-/// name for anonymous entries, when neither first nor family name are set
-#define   MP_BBDB_ANONYMOUS_DEFVAL   "anonymous"
-/// save on exit, 0=no, 1=ask, 2=always
-#define   MP_BBDB_SAVEONEXIT_DEFVAL  (long)M_ACTION_PROMPT
 //@}
 /**@name For Profiles: */
 //@{
@@ -2173,13 +2165,17 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 /// Autocollect email addresses?
 #define   MP_AUTOCOLLECT_INCOMING_DEFVAL     (long)M_ACTION_ALWAYS
 /// Name of the address books for autocollected addresses
-#define   MP_AUTOCOLLECT_ADB_DEFVAL    "autocollect.adb"
+#define   MP_AUTOCOLLECT_ADB_DEFVAL    "autocollect"
 /// Autocollect email addresses from sender only ?
 #define   MP_AUTOCOLLECT_SENDER_DEFVAL     1L
 /// Autocollect addresses in mail sent by user?
 #define   MP_AUTOCOLLECT_OUTGOING_DEFVAL     1L
 /// Autocollect entries with names only?
 #define   MP_AUTOCOLLECT_NAMED_DEFVAL 0L
+/// Addresses never to autocollect
+#define   MP_AUTOCOLLECT_IGNORE_DEFVAL "*noreply*@*"
+/// Don't autocollect addresses which seem to be automatically generated?
+#define   MP_AUTOCOLLECT_IGNORE_GENERATED_DEFVAL 1L
 
 /// Default names for the SSL and crypto libraries
 #ifdef OS_UNIX
@@ -2207,6 +2203,14 @@ extern const MOption MP_OPTION_ORIGIN_INHERITED;
 //@}
 /// Use substrings in address expansion?
 #define   MP_ADB_SUBSTRINGEXPANSION_DEFVAL 0L
+/// Parent folder of the folders used for synchronizing the address books
+#define   MP_ADB_SYNC_FOLDER_DEFVAL   ""
+/// Interval of automatic address books synchronization in minutes, 0 if none
+#define   MP_ADB_SYNC_INTERVAL_DEFVAL   5L
+/// Books found on the server which the user didn't want to add locally
+#define   MP_ADB_SYNC_IGNORED_BOOKS_DEFVAL   ""
+/// Was importing the old address books already offered at startup?
+#define   MP_ADB_IMPORT_OFFERED_DEFVAL   0L
 
 /// replace "From" address with "To" in messages from oneself?
 #define MP_FVIEW_FROM_REPLACE_DEFVAL 0L

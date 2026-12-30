@@ -73,6 +73,7 @@
 // wxFile::Exists() too
 #include <wx/file.h>
 
+#include <algorithm>
 #include <vector>
 
 class MPersMsgBox;
@@ -771,13 +772,13 @@ private:
 class MailFolderLocker
 {
 public:
-   MailFolderLocker(MailFolderCC *mf) : m_mf(mf) { m_mf->Lock(); }
+   MailFolderLocker(const MailFolderCC *mf) : m_mf(mf) { m_mf->Lock(); }
    ~MailFolderLocker() { m_mf->UnLock(); }
 
    operator bool() const { return m_mf->IsLocked(); }
 
 private:
-   MailFolderCC *m_mf;
+   const MailFolderCC *m_mf;
 };
 
 // temporarily disable (most) cclient callbacks
@@ -3448,6 +3449,337 @@ MailFolderCC::GetMsgnoFromUID(UIdType uid) const
    return mail_msgno(m_MailStream, uid);
 }
 
+// ----------------------------------------------------------------------------
+// MailFolderCC: low level functions used for synchronization
+// ----------------------------------------------------------------------------
+
+namespace
+{
+
+// Maximal number of attempts to get the consistent list of messages when
+// they are being expunged by another client.
+constexpr int MAX_ATTEMPTS_IF_EXPUNGED = 3;
+
+// UID and Message-ID of a message, as collected by OverviewCallback().
+struct UIdAndMessageId
+{
+   UIdType uid;
+   std::string messageId;
+   bool hasMessageId;
+};
+
+// The vector filled by OverviewCallback(): this has to be a global variable
+// as c-client doesn't allow passing any data to the callback.
+std::vector<UIdAndMessageId> *gs_overviewResults = nullptr;
+
+void OverviewCallback(MAILSTREAM * /* stream */,
+                      unsigned long uid,
+                      OVERVIEW *ov,
+                      unsigned long /* msgno */)
+{
+   CHECK_RET( gs_overviewResults, "unexpected overview callback" );
+
+   UIdAndMessageId info;
+   info.uid = uid;
+   info.hasMessageId = ov && ov->message_id;
+   if ( info.hasMessageId )
+      info.messageId = ov->message_id;
+
+   gs_overviewResults->push_back(std::move(info));
+}
+
+// Data used by AppendCallback().
+struct AppendData
+{
+   const std::vector<std::string>& messages;
+   size_t next;
+   char *flags;
+   STRING str;
+};
+
+long AppendCallback(MAILSTREAM * /* stream */,
+                    void *data,
+                    char **flags,
+                    char **date,
+                    STRING **message)
+{
+   AppendData& appendData = *static_cast<AppendData *>(data);
+   if ( appendData.next == appendData.messages.size() )
+   {
+      // no more messages
+      *message = nullptr;
+      return 1;
+   }
+
+   const std::string& text = appendData.messages[appendData.next++];
+   INIT(&appendData.str, mail_string, const_cast<char *>(text.data()),
+        text.size());
+
+   *flags = appendData.flags;
+   *date = nullptr;
+   *message = &appendData.str;
+
+   return 1;
+}
+
+} // anonymous namespace
+
+UIdType MailFolderCC::GetUIDValidity() const
+{
+   if ( !CheckConnection() )
+      return UID_ILLEGAL;
+
+   return m_MailStream->uid_validity;
+}
+
+bool MailFolderCC::GetAllUIDs(UIdArray& uids) const
+{
+   // If messages get expunged while we're retrieving the UIDs, the msgnos
+   // change and we could skip some messages, so retry in this case.
+   for ( int attempt = 0; attempt < MAX_ATTEMPTS_IF_EXPUNGED; attempt++ )
+   {
+      const auto countExpunged = m_countExpunged;
+
+      uids.clear();
+
+      {
+         // Prevent HandleMsgFlags() from trying to access the server while
+         // we're inside c-client if it sends us unsolicited flags updates.
+         MailFolderLocker lock(this);
+
+         // Notice that the number of messages can change during the loop.
+         for ( MsgnoType msgno = 1;
+               m_MailStream && msgno <= m_MailStream->nmsgs;
+               msgno++ )
+         {
+            // This only accesses the server for the first message whose UID
+            // is unknown and retrieves the UIDs of many messages at once
+            // then.
+            uids.push_back(mail_uid(m_MailStream, msgno));
+         }
+      }
+
+      if ( !CheckConnection() )
+         return false;
+
+      if ( m_countExpunged == countExpunged )
+         return true;
+   }
+
+   wxLogError(_("Failed to get the list of messages in the folder '%s' "
+                "as it keeps changing."), GetName());
+
+   return false;
+}
+
+bool
+MailFolderCC::GetMessageCountAndLastUID(MsgnoType& count, UIdType& uid) const
+{
+   // As in GetAllUIDs(), retry if messages get expunged or added while we're
+   // getting the UID, as it wouldn't be the UID of the last message then.
+   for ( int attempt = 0; attempt < MAX_ATTEMPTS_IF_EXPUNGED; attempt++ )
+   {
+      if ( !CheckConnection() )
+         return false;
+
+      const auto countExpunged = m_countExpunged;
+      const MsgnoType nmsgs = m_MailStream->nmsgs;
+
+      UIdType lastUid = 0;
+      if ( nmsgs )
+      {
+         // See the comment in GetAllUIDs().
+         MailFolderLocker lock(this);
+
+         lastUid = mail_uid(m_MailStream, nmsgs);
+      }
+
+      if ( !CheckConnection() )
+         return false;
+
+      if ( m_countExpunged != countExpunged || m_MailStream->nmsgs != nmsgs )
+         continue;
+
+      if ( nmsgs && !lastUid )
+         break;
+
+      count = nmsgs;
+      uid = lastUid;
+
+      return true;
+   }
+
+   wxLogError(_("Failed to get the UID of the last message in the folder "
+                "'%s'."), GetName());
+
+   return false;
+}
+
+bool
+MailFolderCC::GetMessageIdsAfter(UIdType uidAfter,
+                                 const MessageIdCallback& callback) const
+{
+   for ( int attempt = 0; attempt < MAX_ATTEMPTS_IF_EXPUNGED; attempt++ )
+   {
+      if ( !CheckConnection() )
+         return false;
+
+      const auto countExpunged = m_countExpunged;
+
+      std::vector<UIdAndMessageId> results;
+      if ( m_MailStream->nmsgs )
+      {
+         const std::string sequence = std::to_string(uidAfter + 1) + ":*";
+
+         CHECK( !gs_overviewResults, false, "reentrant overview call" );
+         gs_overviewResults = &results;
+
+         // Fetching the overview also fetches the flags of the messages,
+         // which results in mm_flags() calls for all of them, and
+         // HandleMsgFlags() must not try to retrieve the headers of these
+         // messages then, as we're inside c-client.
+         MailFolderLocker lock(this);
+
+         mail_fetch_overview(m_MailStream,
+                             const_cast<char *>(sequence.c_str()),
+                             OverviewCallback);
+
+         gs_overviewResults = nullptr;
+      }
+
+      // Notice that "N:*" always includes the last message, even if its UID
+      // is less than N, so filter it out if necessary.
+      results.erase(std::remove_if(results.begin(), results.end(),
+                                   [uidAfter](const UIdAndMessageId& info)
+                                   {
+                                      return info.uid <= uidAfter;
+                                   }),
+                    results.end());
+
+      // Check that we got all the messages: c-client silently skips the
+      // ones whose envelope couldn't be retrieved.
+      UIdArray uids;
+      if ( !GetAllUIDs(uids) )
+         return false;
+
+      if ( m_countExpunged != countExpunged )
+         continue;
+
+      const auto countAfter = std::count_if(uids.begin(), uids.end(),
+                                            [uidAfter](UIdType uid)
+                                            {
+                                               return uid > uidAfter;
+                                            });
+      if ( results.size() != static_cast<size_t>(countAfter) )
+      {
+         // This also happens if new messages arrived in the meanwhile, so
+         // just retry.
+         continue;
+      }
+
+      std::sort(results.begin(), results.end(),
+                [](const UIdAndMessageId& i1, const UIdAndMessageId& i2)
+                {
+                   return i1.uid < i2.uid;
+                });
+
+      for ( const auto& info : results )
+      {
+         callback(info.uid,
+                  info.hasMessageId ? info.messageId.c_str() : nullptr);
+      }
+
+      return true;
+   }
+
+   wxLogError(_("Failed to retrieve the headers of the messages in the "
+                "folder '%s'."), GetName());
+
+   return false;
+}
+
+bool MailFolderCC::GetRawMessage(UIdType uid, std::string& text) const
+{
+   text.clear();
+
+   if ( !CheckConnection() )
+      return false;
+
+   // Don't log an error if the message doesn't exist any more.
+   if ( !mail_msgno(m_MailStream, uid) )
+      return true;
+
+   unsigned long len = 0;
+   const char *p;
+   {
+      // See the comment in GetAllUIDs().
+      MailFolderLocker lock(this);
+
+      p = mail_fetch_message(m_MailStream, uid, &len, FT_UID | FT_PEEK);
+   }
+
+   if ( !CheckConnection() )
+      return false;
+
+   if ( !p || !len )
+   {
+      // The message could have been expunged in the meanwhile, but if it
+      // still exists, we failed to retrieve it.
+      if ( !mail_msgno(m_MailStream, uid) )
+         return true;
+
+      wxLogError(_("Failed to retrieve the message with UID %lu from the "
+                   "folder '%s'."), uid, GetName());
+      return false;
+   }
+
+   text.assign(p, len);
+
+   return true;
+}
+
+bool
+MailFolderCC::AppendRawMessages(const std::vector<std::string>& messages,
+                                int flags)
+{
+   wxLogTrace(TRACE_MF_CALLS, "MailFolderCC(%s)::AppendRawMessages(%zu)",
+              GetName(), messages.size());
+
+   if ( messages.empty() )
+      return true;
+
+   if ( CheckConnection() )
+   {
+      // keep the buffers alive until after mail_append_multiple() returns
+      wxCharBuffer flagsBuf(GetImapFlags(flags).ToAscii());
+      wxCharBuffer specBuf(m_ImapSpec.char_str());
+
+      AppendData appendData{messages, 0, flagsBuf.data(), {}};
+
+      bool ok;
+      {
+         // See the comment in GetAllUIDs().
+         MailFolderLocker lock(this);
+
+         ok = mail_append_multiple(m_MailStream,
+                                   specBuf.data(),
+                                   AppendCallback,
+                                   &appendData) != NIL;
+      }
+
+      if ( ok )
+      {
+         UpdateAfterAppend();
+
+         return true;
+      }
+   }
+
+   wxLogError(_("Failed to save messages to the folder '%s'"), GetName());
+
+   return false;
+}
+
 Message *
 MailFolderCC::GetMessage(unsigned long uid) const
 {
@@ -3916,11 +4248,20 @@ void MailFolderCC::HandleMsgFlags(MsgnoType msgno)
    if ( IsLocked() || m_expungeData )
       return;
 
+   // nothing to update if the headers were never retrieved, e.g. because the
+   // folder is not shown in any view, so don't create them unnecessarily
+   if ( !m_headers )
+      return;
+
    HeaderInfoList_obj headers(GetHeaders());
    CHECK_RET( headers, _T("HandleMsgFlags: couldn't get headers") );
 
-   HeaderInfo *hi = headers->GetItemByMsgno(msgno);
-   CHECK_RET( hi, _T("HandleMsgFlags: no header info for the given msgno?") );
+   // and the same if this message header wasn't retrieved yet: it will have
+   // the new flags when it is, and we can't retrieve it from inside c-client
+   // callback anyhow
+   HeaderInfo *hi = headers->GetCachedItemByMsgno(msgno);
+   if ( !hi )
+      return;
 
    if ( !m_statusChangeData )
    {
@@ -4706,6 +5047,9 @@ MailFolderCC::HandleMailExpunge(MsgnoType msgno)
 
    // adjust the stored msgnos which could become invalid
    UpdateMsgFlagsOnExpunge(msgno);
+
+   // let the functions using msgnos know that they could have changed
+   m_countExpunged++;
 
    // update the total number of messages
    if ( m_nMessages > 0 )
@@ -5649,6 +5993,82 @@ MailFolderCC::Rename(const MFolder *mfolder, const String& name)
    }
 
    return true;
+}
+
+// ----------------------------------------------------------------------------
+// list subfolders
+// ----------------------------------------------------------------------------
+
+// the names of the folders collected by CollectFolderNamesMMList(), only
+// non-NULL during ListSubfolders() execution
+static std::vector<String> *gs_listedFolderNames = nullptr;
+
+static void CollectFolderNamesMMList(MAILSTREAM * /* stream */,
+                                     char /* delim */,
+                                     String name,
+                                     long attrib)
+{
+   CHECK_RET( gs_listedFolderNames, _T("unexpected mm_list() call") );
+
+   // folders which can't contain messages are not interesting
+   if ( attrib & LATT_NOSELECT )
+      return;
+
+   gs_listedFolderNames->push_back(name);
+}
+
+/* static */
+std::vector<String>
+MailFolderCC::ListSubfolders(const MFolder *mfolder)
+{
+   std::vector<String> names;
+
+   CHECK( mfolder->GetType() == MF_IMAP, names,
+          _T("can only list subfolders of IMAP folders") );
+
+   // don't add the delimiter if the folder is the root folder of the server
+   //
+   // note that this must be done before setting the login data below because
+   // getting the delimiter may open a new connection to the server which
+   // would use them, leaving nothing for mail_list() call
+   String path = GetLogicalMailboxName(mfolder->GetPath());
+   if ( !path.empty() )
+      path += MailFolder::GetFolderDelimiter(mfolder);
+
+   String login;
+   if ( !SetLoginDataIfNeeded(mfolder, &login) )
+      return names;
+
+   // the spec of the server, e.g. "{imap.example.com/ssl}"
+   const String
+      server = MailFolder::GetImapSpec(mfolder, login).BeforeFirst('}') + '}';
+
+   std::vector<String> listed;
+   {
+      MMListRedirector redirect(CollectFolderNamesMMList);
+      gs_listedFolderNames = &listed;
+
+      // use a new connection, c-client will open it for us
+      mail_list(nullptr, nullptr, (server + path + '%').char_str());
+
+      gs_listedFolderNames = nullptr;
+   }
+
+   for ( const auto& name : listed )
+   {
+      String rest;
+      if ( !name.AfterFirst('}').StartsWith(path, &rest) || rest.empty() )
+      {
+         wxLogDebug("Unexpected folder \"%s\" returned when listing "
+                    "subfolders of \"%s\".",
+                    name, mfolder->GetFullName());
+         continue;
+      }
+
+      names.push_back(rest);
+   }
+
+   return names;
 }
 
 // ----------------------------------------------------------------------------

@@ -782,7 +782,7 @@ private:
 
 #endif // USE_PYTHON
 
-// all bbdb-related settings
+// address book settings
 class wxOptionsPageAdb : public wxOptionsPageStandard
 {
 public:
